@@ -41,6 +41,7 @@ const i18n = createI18n({
       loading: "Loading...",
       login: "Login",
       midi_file: "MIDI File",
+      midi_file_missing: "MIDI file missing for voice {voice}.",
       midi_file_upload_button: "Select MIDI File",
       my_tracks: "My Tracks",
       name_for_voice: "Name for Voice",

@@ -69,25 +69,42 @@ const notesOf = (voice: MidiVoiceFile): Note[] => {
   const secondsAt = tempoMap(events, ticksPerBeat)
 
   const notes: Note[] = []
-  let sounding: { pitch: number; velocity: number; tick: number } | null = null
-  for (const { tick, event } of events) {
-    if (event.type === 'noteOff' && sounding?.pitch === event.noteNumber) {
-      notes.push({
-        start: secondsAt(sounding.tick),
-        end: secondsAt(tick),
-        pitch: sounding.pitch,
-        velocity: sounding.velocity
-      })
-      sounding = null
-    } else if (event.type === 'noteOn') {
-      if (sounding) {
+  const open: { sounding: { pitch: number; velocity: number; tick: number } | null } = { sounding: null }
+  for (const atTick of groupedByTick(events)) {
+    const unmatchedEnds: number[] = []
+    // Ends come first in a group, so a note that begins where the previous one stops is not an overlap.
+    for (const { tick, event } of atTick) {
+      if (event.type !== 'noteOff') {
+        continue
+      }
+      if (open.sounding?.pitch === event.noteNumber) {
+        notes.push({
+          start: secondsAt(open.sounding.tick),
+          end: secondsAt(tick),
+          pitch: open.sounding.pitch,
+          velocity: open.sounding.velocity
+        })
+        open.sounding = null
+      } else {
+        unmatchedEnds.push(event.noteNumber)
+      }
+    }
+    for (const { tick, event } of atTick) {
+      if (event.type !== 'noteOn') {
+        continue
+      }
+      if (open.sounding) {
         throw reject(`: notes overlap at ${secondsAt(tick).toFixed(3)} s.`)
       }
-      sounding = { pitch: event.noteNumber, velocity: event.velocity, tick }
+      open.sounding = { pitch: event.noteNumber, velocity: event.velocity, tick }
+    }
+    // A note that starts and ends at one tick has no length and makes no sound: skip it.
+    if (open.sounding && unmatchedEnds.includes(open.sounding.pitch)) {
+      open.sounding = null
     }
   }
-  if (sounding) {
-    throw reject(`: the note at ${secondsAt(sounding.tick).toFixed(3)} s never ends.`)
+  if (open.sounding) {
+    throw reject(`: the note at ${secondsAt(open.sounding.tick).toFixed(3)} s never ends.`)
   }
   if (!notes.length) {
     throw reject(' has no notes.')
@@ -95,21 +112,30 @@ const notesOf = (voice: MidiVoiceFile): Note[] => {
   return notes
 }
 
-/**
- * All tracks' events by absolute tick. At one tick, a note's end comes before the next note's start,
- * so a note that begins where the previous one stops is not an overlap, whatever order the file has.
- */
-const eventsByTick = (tracks: MidiEvent[][]) => {
-  const events = tracks.flatMap((track) => {
-    let tick = 0
-    return track.map((event) => {
-      tick += event.deltaTime
-      return { tick, event }
-    })
-  })
-  const order = (event: MidiEvent) => (event.type === 'noteOff' ? 0 : 1)
-  return events.sort((a, b) => a.tick - b.tick || order(a.event) - order(b.event))
+/** All tracks' events by absolute tick, the events of one tick together. */
+const groupedByTick = (events: { tick: number; event: MidiEvent }[]) => {
+  const groups: { tick: number; event: MidiEvent }[][] = []
+  for (const entry of events) {
+    const last = groups[groups.length - 1]
+    if (last && last[0].tick === entry.tick) {
+      last.push(entry)
+    } else {
+      groups.push([entry])
+    }
+  }
+  return groups
 }
+
+const eventsByTick = (tracks: MidiEvent[][]) =>
+  tracks
+    .flatMap((track) => {
+      let tick = 0
+      return track.map((event) => {
+        tick += event.deltaTime
+        return { tick, event }
+      })
+    })
+    .sort((a, b) => a.tick - b.tick)
 
 /** Seconds from the start of the file at a tick, through every tempo change before it. */
 const tempoMap = (events: { tick: number; event: MidiEvent }[], ticksPerBeat: number) => {
@@ -148,18 +174,26 @@ const breakpointsOf = (notes: Note[]): Breakpoint[] =>
 /** The Max patch's level to amplitude: 0.6 dB per velocity step below 128, silent below 0.5. */
 const amplitude = (gain: number) => (gain < 0.5 ? SILENT : 10 ** (((gain - 128) * 0.6) / 20))
 
-/** The partial's frequency and amplitude at a time within it; at a time two points share, the later one. */
-const valueAt = (partial: Breakpoint[], time: number) => {
-  const nextIndex = partial.findIndex((point) => point.time > time)
-  if (nextIndex <= 0) {
-    return partial[nextIndex === 0 ? 0 : partial.length - 1]
-  }
-  const before = partial[nextIndex - 1]
-  const after = partial[nextIndex]
-  const share = (time - before.time) / (after.time - before.time)
-  return {
-    freq: before.freq + share * (after.freq - before.freq),
-    amp: before.amp + share * (after.amp - before.amp)
+/**
+ * Walks one partial forward in time. `at` gives its frequency and amplitude at a time not earlier than
+ * the previous call's; at a time two points share, the later one.
+ */
+const partialCursor = (partial: Breakpoint[]) => {
+  let nextIndex = 0
+  return (time: number) => {
+    while (nextIndex < partial.length && partial[nextIndex].time <= time) {
+      nextIndex++
+    }
+    if (nextIndex === 0 || nextIndex === partial.length) {
+      return partial[nextIndex === 0 ? 0 : partial.length - 1]
+    }
+    const before = partial[nextIndex - 1]
+    const after = partial[nextIndex]
+    const share = (time - before.time) / (after.time - before.time)
+    return {
+      freq: before.freq + share * (after.freq - before.freq),
+      amp: before.amp + share * (after.amp - before.amp)
+    }
   }
 }
 
@@ -172,6 +206,7 @@ const formatFrames = (partials: Breakpoint[][]) => {
     first: firstFrameAtOrAfter(partial[0].time),
     last: lastFrameAtOrBefore(partial[partial.length - 1].time)
   }))
+  const valueAt = partials.map(partialCursor)
   const frameCount = Math.max(...spans.map((span) => span.last)) + 1
 
   const lines = [
@@ -184,11 +219,11 @@ const formatFrames = (partials: Breakpoint[][]) => {
   for (let frame = 0; frame < frameCount; frame++) {
     // Each frame's time is computed from its number, so rounding errors do not add up over a track.
     const time = frame / FRAMES_PER_SECOND
-    const values = partials.flatMap((partial, index) => {
+    const values = partials.flatMap((_, index) => {
       if (frame < spans[index].first || frame > spans[index].last) {
         return []
       }
-      const { freq, amp } = valueAt(partial, time)
+      const { freq, amp } = valueAt[index](time)
       return [`${index} ${freq.toFixed(6)} ${amp.toFixed(6)}`]
     })
     lines.push([time.toFixed(6), values.length, ...values].join(' '))

@@ -76,7 +76,7 @@ describe("TrackForm: partials from MIDI files", () => {
     await form.find("#numberOfVoices").setValue(1)
     const track = await submitted(form)
 
-    expect(track.partialFile).toBeNull()
+    expect(track.partialFile).toBeUndefined()
     expect(track.midiFiles).toEqual({ 0: soprano })
   })
 
@@ -87,10 +87,24 @@ describe("TrackForm: partials from MIDI files", () => {
     midiInputs(form)[0].vm.$emit("fileSelected", new File(["a"], "a.mid"))
 
     await form.find("#partialsSource").setValue("false")
-    expect((await submitted(form)).midiFiles).toEqual({})
+    expect((await submitted(form)).midiFiles).toBeUndefined()
 
     await chooseMidi(form)
     await form.find("#isChoir").setValue(false)
-    expect((await submitted(form)).midiFiles).toEqual({})
+    expect((await submitted(form)).midiFiles).toBeUndefined()
+  })
+
+  it("sends nothing and names the voice that has no MIDI file", async () => {
+    const form = mountForm()
+    await useChoirMode(form)
+    await chooseMidi(form)
+    await form.find("#numberOfVoices").setValue(3)
+    midiInputs(form)[0].vm.$emit("fileSelected", new File(["a"], "a.mid"))
+    midiInputs(form)[1].vm.$emit("fileSelected", new File(["b"], "b.mid"))
+
+    await form.find("button[type=submit]").trigger("click")
+
+    expect(form.emitted("storeTrack")).toBeUndefined()
+    expect(form.text()).toContain("MIDI file missing for voice 3.")
   })
 })

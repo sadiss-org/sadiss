@@ -6,17 +6,15 @@ import { StoreTrack } from "../src/types"
 
 const mock = new MockAdapter(apiClient)
 
-const track = (fields: Partial<StoreTrack>): StoreTrack => ({
+const track = (partials: Pick<StoreTrack, "partialFile" | "midiFiles">): StoreTrack => ({
   name: "choir piece",
-  partialFile: null,
-  midiFiles: {},
   mode: "choir",
   ttsFiles: {},
   notes: "",
   waveform: "sine",
   ttsRate: 1,
   isPublic: false,
-  ...fields,
+  ...partials,
 })
 
 /** The names of the file parts storeTrack sends. */
@@ -56,5 +54,13 @@ describe("storeTrack", () => {
     )
 
     expect(names).toEqual(["partialfile_partials"])
+  })
+
+  it("names a MIDI part after a file without an extension in full", async () => {
+    const names = await sentFileNames(
+      track({ midiFiles: { 0: new File(["a"], "bass") } })
+    )
+
+    expect(names).toEqual(["midifile_0_bass"])
   })
 })

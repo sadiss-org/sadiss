@@ -36,12 +36,12 @@ export async function storeTrack(trackData: StoreTrack) {
       )
     }
 
-    for (const voice in trackDataToStore.midiFiles) {
-      const midiFile = trackDataToStore.midiFiles[voice]
-      const fileNameWithoutExtension = midiFile.name.slice(
-        0,
-        midiFile.name.lastIndexOf(".")
-      )
+    for (const [voice, midiFile] of Object.entries(
+      trackDataToStore.midiFiles ?? {}
+    )) {
+      const extensionAt = midiFile.name.lastIndexOf(".")
+      const fileNameWithoutExtension =
+        extensionAt === -1 ? midiFile.name : midiFile.name.slice(0, extensionAt)
       data.append(
         "files",
         midiFile,

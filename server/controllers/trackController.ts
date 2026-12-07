@@ -148,17 +148,17 @@ export const getTrack = async (req: Request, res: Response) => {
 
 export const uploadTrack = async (req: Request, res: Response, next: NextFunction) => {
   const files = Array.isArray(req.files) ? req.files : []
-  const validationFailedMessage = validateInputsForUpload(req, files)
+  const validated = validateInputsForUpload(req, files)
 
-  if (validationFailedMessage) {
+  if ('rejection' in validated) {
     deleteUploads(files)
-    res.status(400).send({ message: validationFailedMessage })
+    res.status(400).send({ message: validated.rejection })
     return
   }
 
   let framesFile: ReturnType<typeof handleUploadedMidiFiles> = null
   try {
-    framesFile = handleUploadedMidiFiles(files, req.body.name)
+    framesFile = handleUploadedMidiFiles(validated.midiVoices, req.body.name)
 
     const partialFileInfo = getPartialFileByPrefix(files, partialFilePrefix) ?? framesFile
 
@@ -210,41 +210,40 @@ export const uploadTrack = async (req: Request, res: Response, next: NextFunctio
 const partialFilePrefix = 'partialfile_'
 const midiFilePrefix = 'midifile_'
 
-const validateInputsForUpload = (req: Request, files: File[]) => {
+type MidiVoiceUpload = { file: File; name: string }
+
+/** Why the upload cannot be used, or the MIDI files in voice order (none when the track has no MIDI). */
+const validateInputsForUpload = (req: Request, files: File[]): { rejection: string } | { midiVoices: MidiVoiceUpload[] } => {
   if (!files.length) {
-    return 'No files were uploaded.'
+    return { rejection: 'No files were uploaded.' }
   }
 
   if (!req.body.name) {
-    return 'No name provided.'
+    return { rejection: 'No name provided.' }
   }
 
   if (!req.body.mode) {
-    return 'No mode provided.'
+    return { rejection: 'No mode provided.' }
   }
 
   if (!req.body.waveform) {
-    return 'No waveform provided.'
+    return { rejection: 'No waveform provided.' }
   }
 
   if (new Track({ ttsRate: req.body.ttsRate }).validateSync(['ttsRate'])) {
-    return ttsRateMessage
+    return { rejection: ttsRateMessage }
   }
 
-  if (files.some((file) => file.originalname.startsWith(midiFilePrefix))) {
-    if (files.some((file) => file.originalname.startsWith(partialFilePrefix))) {
-      return 'A track takes either a partials file or MIDI files, not both.'
-    }
-    if (req.body.mode !== 'choir') {
-      return 'MIDI files can only be used in choir mode.'
-    }
-    const midiVoices = midiVoicesOf(files)
-    if ('rejection' in midiVoices) {
-      return midiVoices.rejection
-    }
+  if (!files.some((file) => file.originalname.startsWith(midiFilePrefix))) {
+    return { midiVoices: [] }
   }
-
-  return null
+  if (files.some((file) => file.originalname.startsWith(partialFilePrefix))) {
+    return { rejection: 'A track takes either a partials file or MIDI files, not both.' }
+  }
+  if (req.body.mode !== 'choir') {
+    return { rejection: 'MIDI files can only be used in choir mode.' }
+  }
+  return midiVoicesOf(files)
 }
 
 /**
@@ -252,8 +251,8 @@ const validateInputsForUpload = (req: Request, files: File[]) => {
  * be used. A part is named `midifile_<voice>_<file name>`; the voices run from 0 with no gaps or repeats.
  * Messages count voices from 1, as the admin form shows them.
  */
-const midiVoicesOf = (files: File[]): { voices: { file: File; name: string }[] } | { rejection: string } => {
-  const byVoice = new Map<number, { file: File; name: string }>()
+const midiVoicesOf = (files: File[]): { midiVoices: MidiVoiceUpload[] } | { rejection: string } => {
+  const byVoice = new Map<number, MidiVoiceUpload>()
   for (const file of files.filter((upload) => upload.originalname.startsWith(midiFilePrefix))) {
     const match = /^midifile_(\d+)_(.*)$/.exec(file.originalname)
     if (!match) {
@@ -266,15 +265,15 @@ const midiVoicesOf = (files: File[]): { voices: { file: File; name: string }[] }
     byVoice.set(voice, { file, name: match[2] })
   }
 
-  const voices = []
+  const midiVoices = []
   for (let voice = 0; voice < byVoice.size; voice++) {
     const voiceFile = byVoice.get(voice)
     if (!voiceFile) {
       return { rejection: `MIDI file missing for voice ${voice + 1}.` }
     }
-    voices.push(voiceFile)
+    midiVoices.push(voiceFile)
   }
-  return { voices }
+  return { midiVoices }
 }
 
 /**
@@ -400,29 +399,30 @@ const handleUploadedTtsFiles = (files: File[]) => {
 }
 
 /**
- * Builds the frames file of the uploaded MIDI files, one per voice, and stores it in the uploads folder
- * like an uploaded partials file. The MIDI files are deleted, whether or not they could be converted.
- * Returns null when no MIDI file was uploaded.
+ * Builds the frames file of the uploaded MIDI files, one per voice, and stores it next to the other
+ * uploads like an uploaded partials file. The MIDI files are deleted, whether or not they could be
+ * converted. Returns null when no MIDI file was uploaded.
  */
-const handleUploadedMidiFiles = (files: File[], trackName: string) => {
-  const midiVoices = midiVoicesOf(files)
-  if ('rejection' in midiVoices) {
-    throw new InvalidInputError(midiVoices.rejection)
-  }
-  if (!midiVoices.voices.length) {
+const handleUploadedMidiFiles = (midiVoices: MidiVoiceUpload[], trackName: string) => {
+  if (!midiVoices.length) {
     return null
   }
 
   try {
-    const frames = midiToFrames(midiVoices.voices.map(({ file, name }) => ({ name, bytes: fs.readFileSync(file.path) })))
+    const frames = midiToFrames(midiVoices.map(({ file, name }) => ({ name, bytes: fs.readFileSync(file.path) })))
     const fileName = uuid.v4()
-    const framesPath = path.join(process.cwd(), `${process.env.UPLOADS_DIR}`, fileName)
-    fs.writeFileSync(framesPath, frames)
+    const framesPath = path.join(path.dirname(midiVoices[0].file.path), fileName)
+    try {
+      fs.writeFileSync(framesPath, frames)
+    } catch (err) {
+      deleteUploads([{ path: framesPath }])
+      throw err
+    }
     // The name the file gets in a track's zip, kept to characters that are safe in a file name.
     const origName = `${trackName.replace(/[^\p{L}\p{N} _-]/gu, '_')}_frames.txt`
     return { origName, fileName, path: framesPath }
   } finally {
-    deleteUploads(midiVoices.voices.map(({ file }) => file))
+    deleteUploads(midiVoices.map(({ file }) => file))
   }
 }
 

@@ -217,6 +217,34 @@ describe('midiToFrames', () => {
     expect(frames[frames.length - 1].time).toBe(2)
   })
 
+  it('skips a note of zero length instead of reading it as an overlap', () => {
+    const notes = [
+      { tick: 0, length: 480, pitch: 60 },
+      { tick: 960, length: 0, pitch: 62 },
+      { tick: 1440, length: 480, pitch: 64 }
+    ]
+    const withZeroLength = parseFrames(midiToFrames([voice('zero', notes)]))
+    const withoutIt = parseFrames(midiToFrames([voice('zero', [notes[0], notes[2]])]))
+
+    expect(withZeroLength.frames.length).toBe(withoutIt.frames.length)
+    expect(frameAt(withZeroLength.frames, 1.6)?.partials[0].freq).toBeCloseTo(
+      frameAt(withoutIt.frames, 1.6)?.partials[0].freq ?? 0
+    )
+  })
+
+  it('skips a zero-length note that is the last one in the file', () => {
+    const { frames } = parseFrames(
+      midiToFrames([
+        voice('zero', [
+          { tick: 0, length: 480, pitch: 60 },
+          { tick: 960, length: 0, pitch: 62 }
+        ])
+      ])
+    )
+
+    expect(frames[frames.length - 1].time).toBe(0.5)
+  })
+
   it('rejects a voice without notes', () => {
     expect(rejectionOf(() => midiToFrames([voice('empty', [])]))).toBe('Voice file "empty" has no notes.')
   })

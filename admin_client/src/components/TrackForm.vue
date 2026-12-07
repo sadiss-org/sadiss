@@ -16,16 +16,16 @@ const props = defineProps<{
   trackId?: string
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   (event: "storeTrack", track: StoreTrack): void
   (event: "editTrack", track: StoreTrack): void
 }>()
 
-const formData = reactive<StoreTrack>({
+const formData = reactive({
   name: "",
   partialFile: null as File | null,
-  midiFiles: {},
-  mode: "nonChoir",
+  midiFiles: {} as Record<number, File>,
+  mode: "nonChoir" as "choir" | "nonChoir",
   ttsFiles: {} as Record<number, Record<string, File>>,
   notes: "",
   waveform: "sine",
@@ -55,21 +55,51 @@ const handleMidiFileSelected = (file: File | null, voice: number) => {
   formData.midiFiles[voice] = file
 }
 
+/** The first voice shown without a MIDI file, counted from 1 as the form shows voices. */
+const voiceMissingMidiFile = computed(() => {
+  if (!usesMidi.value) {
+    return null
+  }
+  for (let voice = 0; voice < numberOfVoices.value; voice++) {
+    if (!formData.midiFiles[voice]) {
+      return voice + 1
+    }
+  }
+  return null
+})
+
 /**
  * The track as it is sent: the MIDI files of the voices shown when MIDI is the partials source,
  * otherwise the partials file, never both.
  */
-const trackToStore = (): StoreTrack => ({
-  ...formData,
-  partialFile: usesMidi.value ? null : formData.partialFile,
-  midiFiles: usesMidi.value
-    ? Object.fromEntries(
-        Object.entries(formData.midiFiles).filter(
+const trackToStore = (): StoreTrack => {
+  const { partialFile, midiFiles, mode, ...fields } = formData
+  if (usesMidi.value) {
+    return {
+      ...fields,
+      mode: "choir",
+      midiFiles: Object.fromEntries(
+        Object.entries(midiFiles).filter(
           ([voice]) => Number(voice) < numberOfVoices.value
         )
-      )
-    : {},
-})
+      ),
+    }
+  }
+  return { ...fields, mode, partialFile }
+}
+
+const submitError = ref("")
+
+const submitTrack = () => {
+  if (voiceMissingMidiFile.value !== null) {
+    submitError.value = t("midi_file_missing", {
+      voice: voiceMissingMidiFile.value,
+    })
+    return
+  }
+  submitError.value = ""
+  emit("storeTrack", trackToStore())
+}
 
 // #region Text to Speech
 const handleTtsFileSelected = async (
@@ -388,13 +418,15 @@ onMounted(() => {
           :disabled="isViewMode" />
       </div>
 
+      <p v-if="submitError" class="text-danger">{{ submitError }}</p>
+
       <!-- Submit button -->
       <div class="flex justify-end">
         <button
           v-if="!isViewMode && !isEditMode"
           type="submit"
           class="button-primary"
-          @click.prevent="$emit('storeTrack', trackToStore())">
+          @click.prevent="submitTrack">
           {{ $t("add_track") }}
         </button>
 
@@ -412,7 +444,7 @@ onMounted(() => {
           <button
             type="submit"
             class="button-primary"
-            @click.prevent="$emit('editTrack', formData)">
+            @click.prevent="$emit('editTrack', trackToStore())">
             {{ $t("save_changes") }}
           </button>
         </div>
