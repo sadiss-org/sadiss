@@ -1,13 +1,13 @@
 import MockAdapter from "axios-mock-adapter"
 import { afterEach, describe, expect, it } from "vitest"
 import apiClient from "../src/api/axiosInstance"
-import { storeTrack } from "../src/api/trackService"
+import { editTrack, storeTrack } from "../src/api/trackService"
 import { StoreTrack } from "../src/types"
 
 const mock = new MockAdapter(apiClient)
 
 const track = (
-  partials: { partialFile: File } | { midiFiles: Record<number, File> }
+  partials: { partialFile: File | null } | { midiFiles: Record<number, File> }
 ): StoreTrack => ({
   name: "choir piece",
   mode: "choir",
@@ -117,5 +117,34 @@ describe("storeTrack when the server does not store the track", () => {
     expect(await failureOf()).toBe(
       "No response from server. Please try again later."
     )
+  })
+})
+
+describe("editTrack when the server does not save the changes", () => {
+  afterEach(() => {
+    mock.reset()
+  })
+
+  const failureOf = async () => {
+    try {
+      await editTrack("track-1", track({ partialFile: null }))
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+    throw new Error("expected editTrack to fail")
+  }
+
+  it("passes on the server's message for rejected changes", async () => {
+    mock
+      .onPost("/api/track/edit/track-1")
+      .reply(400, { error: "TTS rate must be a number from 0.2 to 1.5." })
+
+    expect(await failureOf()).toBe("TTS rate must be a number from 0.2 to 1.5.")
+  })
+
+  it("says an error occurred for any other answer, whatever the server wrote", async () => {
+    mock.onPost("/api/track/edit/track-1").reply(403, { error: "Forbidden." })
+
+    expect(await failureOf()).toBe("An error occurred. Please try again later.")
   })
 })

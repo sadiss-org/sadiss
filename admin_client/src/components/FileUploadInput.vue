@@ -1,31 +1,27 @@
 <script setup lang="ts">
-import { ref, useTemplateRef } from "vue"
+import { computed, ref, useTemplateRef } from "vue"
 import { useI18n } from "vue-i18n"
 import IconFile from "../assets/file.svg"
 
 const props = defineProps<{
   buttonText: string
   accept?: string
+  /** The name of a file already stored, shown while no file is chosen. */
   selectedFileName?: string
 }>()
 
-const emit = defineEmits<{
-  (e: "fileSelected", file: File | null): void
-}>()
+/** The chosen file; an empty selection or a drop of no file clears it. */
+const file = defineModel<File | null>()
 
 const { t } = useI18n()
 
 const fileInput = useTemplateRef("fileInput")
-const fileNameToDisplay = ref(props.selectedFileName || t("no_file_selected"))
+const fileNameToDisplay = computed(
+  () => file.value?.name || props.selectedFileName || t("no_file_selected")
+)
 
-const handleFileSelection = (file: File | null) => {
-  if (file) {
-    fileNameToDisplay.value = file.name
-    emit("fileSelected", file)
-  } else {
-    fileNameToDisplay.value = t("no_file_selected")
-    emit("fileSelected", null)
-  }
+const handleFileSelection = (selected: File | null) => {
+  file.value = selected
 }
 
 const handleFileUpload = (e: Event) => {

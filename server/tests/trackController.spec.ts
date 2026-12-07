@@ -192,6 +192,18 @@ describe('trackController test', () => {
         .expect(400)
     })
 
+    it('rejects a track name that is not one piece of text', async () => {
+      const res = await agent
+        .post('/api/track/create')
+        .attach('files', 'tests/testFiles/testPartialFile.txt', 'partialfile_testPartialFile')
+        .field('name[first]', 'test track')
+        .field('mode', 'choir')
+        .field('waveform', 'sine')
+        .expect(400)
+
+      expect(res.body.message).toBe('Track name must be text.')
+    })
+
     it('should not create track if no files provided', async () => {
       const track = {
         name: 'test track'
@@ -382,6 +394,19 @@ describe('trackController test', () => {
 
       expect(res.body.message).toBe('More than one MIDI file for voice 1.')
       expect(leftoverUploads(first.marker, second.marker)).toEqual([])
+    })
+
+    it('rejects a track name sent twice, and keeps none of the uploads', async () => {
+      const midi = oneNote()
+
+      const res = await create()
+        .field('name', 'second name')
+        .attach('files', midi.bytes, 'midifile_0_soprano')
+        .timeout(3000)
+        .expect(400)
+
+      expect(res.body.message).toBe('Track name must be text.')
+      expect(leftoverUploads(midi.marker)).toEqual([])
     })
 
     it('rejects a voice with overlapping notes, and keeps none of the uploads', async () => {

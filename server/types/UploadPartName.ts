@@ -4,7 +4,8 @@
  * server both build and read these names through this module only, so it imports nothing and runs in
  * the browser as well as on the server.
  *
- * Voices count from 0: voice N is partial index N, which the phone with choir id N plays.
+ * Voices count from 0: voice N is partial index N, which the phone with choir id N plays. Messages
+ * for the user count voices from 1, as the admin form shows them.
  */
 
 /** A partials file; `name` is the file's name without its extension. */
@@ -44,4 +45,33 @@ export const readUploadPartName = (partName: string): UploadPartName | null => {
     return { ttsFile: { voice, lang, name } }
   }
   return null
+}
+
+/**
+ * The MIDI files of voices 0 to `voiceCount - 1` in voice order, or why they cannot be used: a voice
+ * among them without a file, or with more than one. Files of voices at or above the count are left out.
+ */
+export const midiFilesInVoiceOrder = <F>(
+  files: { voice: number; file: F }[],
+  voiceCount: number
+): { files: F[] } | { rejection: string } => {
+  const byVoice = new Map<number, { file: F }>()
+  for (const { voice, file } of files) {
+    if (voice >= voiceCount) {
+      continue
+    }
+    if (byVoice.has(voice)) {
+      return { rejection: `More than one MIDI file for voice ${voice + 1}.` }
+    }
+    byVoice.set(voice, { file })
+  }
+  const inVoiceOrder: F[] = []
+  for (let voice = 0; voice < voiceCount; voice++) {
+    const voiceFile = byVoice.get(voice)
+    if (!voiceFile) {
+      return { rejection: `MIDI file missing for voice ${voice + 1}.` }
+    }
+    inVoiceOrder.push(voiceFile.file)
+  }
+  return { files: inVoiceOrder }
 }

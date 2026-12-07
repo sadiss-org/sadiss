@@ -30,9 +30,24 @@ const withoutExtension = (fileName: string) => {
 }
 
 /**
- * Sends a new track. Fails with an Error whose message is for the user: the server's own message
- * when it rejects the track (400), which says what to change, and the admin's text otherwise.
+ * An Error whose message is for the user: the server's own text when it rejects a request (400),
+ * which says what to change, and the admin's text otherwise. `field` is where the route puts that text.
  */
+const errorForUser = (error: unknown, field: "message" | "error") => {
+  if (!isAxiosError<Partial<Record<"message" | "error", string>>>(error)) {
+    return new Error(t("error.anErrorOccurred"))
+  }
+  if (!error.response) {
+    return new Error(t("error.noResponseFromServer"))
+  }
+  const serverText = error.response.data?.[field]
+  if (error.response.status === 400 && serverText) {
+    return new Error(serverText)
+  }
+  return new Error(t("error.anErrorOccurred"))
+}
+
+/** Sends a new track. Fails with an Error whose message is for the user. */
 export async function storeTrack(trackData: StoreTrack) {
   const createTrackData = (trackDataToStore: StoreTrack) => {
     const data = new FormData()
@@ -85,25 +100,21 @@ export async function storeTrack(trackData: StoreTrack) {
     )
     return response.data!.track
   } catch (error) {
-    if (!isAxiosError<{ message?: string }>(error)) {
-      throw new Error(t("error.anErrorOccurred"))
-    }
-    if (!error.response) {
-      throw new Error(t("error.noResponseFromServer"))
-    }
-    if (error.response.status === 400 && error.response.data?.message) {
-      throw new Error(error.response.data.message)
-    }
-    throw new Error(t("error.anErrorOccurred"))
+    throw errorForUser(error, "message")
   }
 }
 
+/** Saves the changes to a stored track. Fails with an Error whose message is for the user. */
 export async function editTrack(trackId: string, trackData: StoreTrack) {
-  const response = await apiClient.post<{ track: Track }>(
-    `/api/track/edit/${trackId}`,
-    trackData
-  )
-  return response.data.track
+  try {
+    const response = await apiClient.post<{ track: Track }>(
+      `/api/track/edit/${trackId}`,
+      trackData
+    )
+    return response.data.track
+  } catch (error) {
+    throw errorForUser(error, "error")
+  }
 }
 
 export async function deleteTrack(trackId: string) {

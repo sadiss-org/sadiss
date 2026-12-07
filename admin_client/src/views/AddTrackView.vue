@@ -12,5 +12,5 @@ const saveTrack = async (track: StoreTrack) => {
 }
 </script>
 <template>
-  <TrackForm :save="saveTrack" />
+  <TrackForm mode="add" :save="saveTrack" />
 </template>

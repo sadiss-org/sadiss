@@ -237,18 +237,18 @@ describe('midiToFrames', () => {
   })
 
   it('skips a note of zero length instead of reading it as an overlap', () => {
-    const notes = [
-      { tick: 0, length: 480, pitch: 60 },
-      { tick: 960, length: 0, pitch: 62 },
-      { tick: 1440, length: 480, pitch: 64 }
+    const zeroLengthInsideANote: MidiEvent[] = [
+      { deltaTime: 0, type: 'noteOn', channel: 0, noteNumber: 60, velocity: 60 },
+      { deltaTime: 480, type: 'noteOn', channel: 0, noteNumber: 62, velocity: 60 },
+      { deltaTime: 0, type: 'noteOff', channel: 0, noteNumber: 62, velocity: 64 },
+      { deltaTime: 480, type: 'noteOff', channel: 0, noteNumber: 60, velocity: 64 },
+      { deltaTime: 0, type: 'endOfTrack', meta: true }
     ]
-    const withZeroLength = parseFrames(midiToFrames([voice('zero', notes)]))
-    const withoutIt = parseFrames(midiToFrames([voice('zero', [notes[0], notes[2]])]))
 
-    expect(withZeroLength.frames.length).toBe(withoutIt.frames.length)
-    expect(frameAt(withZeroLength.frames, 1.6)?.partials[0].freq).toBeCloseTo(
-      frameAt(withoutIt.frames, 1.6)?.partials[0].freq ?? 0
-    )
+    const withZeroLength = parseFrames(midiToFrames([{ name: 'zero', bytes: midiBytes([zeroLengthInsideANote]) }]))
+    const withoutIt = parseFrames(midiToFrames([voice('zero', [{ tick: 0, length: 960, pitch: 60 }])]))
+
+    expect(withZeroLength.frames).toEqual(withoutIt.frames)
   })
 
   it('skips a zero-length note that is the last one in the file', () => {
@@ -292,6 +292,8 @@ describe('midiToFrames', () => {
     const { frames } = parseFrames(midiToFrames([{ name: 'repeat', bytes: midiBytes([sameTick]) }]))
 
     expect(frames[frames.length - 1].time).toBe(2)
+    // The second note has its own attack: a tenth into it, the fade is at its peak.
+    expect(frameAt(frames, 1.1)?.partials[0].amp).toBeCloseTo(0.00912, 6)
   })
 
   it('rejects a voice without notes', () => {

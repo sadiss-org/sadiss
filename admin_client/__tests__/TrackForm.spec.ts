@@ -8,7 +8,10 @@ import { StoreTrack } from "../src/types"
 
 const mountForm = () =>
   mount(TrackForm, {
-    props: { save: vi.fn<(track: StoreTrack) => Promise<void>>() },
+    props: {
+      mode: "add",
+      save: vi.fn<(track: StoreTrack) => Promise<void>>(),
+    },
     global: { plugins: [i18n, createPinia()], stubs: ["RouterLink"] },
   })
 
@@ -19,15 +22,24 @@ const useChoirMode = (form: Form) => form.find("#isChoir").setValue(true)
 const chooseMidi = (form: Form) =>
   form.find("#partialsSource").setValue("true")
 
-const pickFile = (form: Form, buttonText: string, file: File) => {
+type Upload = ReturnType<Form["findComponent"]>
+
+/** Drops a file on a file input, or something that is no file (null), which clears it. */
+const drop = (upload: Upload, file: File | null) =>
+  upload.trigger("drop", { dataTransfer: { files: file ? [file] : [] } })
+
+const fileInput = (form: Form, buttonText: string) => {
   const input = form
     .findAllComponents(FileUploadInput)
     .find(upload => upload.props("buttonText") === buttonText)
   if (!input) {
     throw new Error(`no file input "${buttonText}"`)
   }
-  input.vm.$emit("fileSelected", file)
+  return input
 }
+
+const pickFile = (form: Form, buttonText: string, file: File | null) =>
+  drop(fileInput(form, buttonText), file)
 
 const midiInputs = (form: Form) =>
   form
@@ -53,16 +65,16 @@ const submitted = async (form: Form) => {
   return calls[calls.length - 1][0]
 }
 
-describe("TrackForm: partials from MIDI files", () => {
-  // jsdom has no layout, so it has no scrollIntoView for the error line.
-  const ownScrollIntoView = Element.prototype.scrollIntoView
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = () => {}
-  })
-  afterAll(() => {
-    Element.prototype.scrollIntoView = ownScrollIntoView
-  })
+// jsdom has no layout, so it has no scrollIntoView for the error line.
+const ownScrollIntoView = Element.prototype.scrollIntoView
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {}
+})
+afterAll(() => {
+  Element.prototype.scrollIntoView = ownScrollIntoView
+})
 
+describe("TrackForm: partials from MIDI files", () => {
   it("shows one MIDI input per voice instead of the partials file input", async () => {
     const form = mountForm()
     await useChoirMode(form)
@@ -84,13 +96,13 @@ describe("TrackForm: partials from MIDI files", () => {
   it("sends the MIDI files of the voices shown and no partials file", async () => {
     const form = mountForm()
     await useChoirMode(form)
-    pickFile(form, "Select Partials File", new File(["p"], "partials.txt"))
+    await pickFile(form, "Select Partials File", new File(["p"], "partials.txt"))
     await chooseMidi(form)
     await form.find("#numberOfVoices").setValue(2)
     const soprano = new File(["a"], "soprano.mid")
     const alto = new File(["b"], "alto.mid")
-    midiInputs(form)[0].vm.$emit("fileSelected", soprano)
-    midiInputs(form)[1].vm.$emit("fileSelected", alto)
+    await drop(midiInputs(form)[0], soprano)
+    await drop(midiInputs(form)[1], alto)
 
     // Fewer voices than files chosen: the file of the voice no longer shown is not sent.
     await form.find("#numberOfVoices").setValue(1)
@@ -104,7 +116,7 @@ describe("TrackForm: partials from MIDI files", () => {
     const form = mountForm()
     await useChoirMode(form)
     await chooseMidi(form)
-    midiInputs(form)[0].vm.$emit("fileSelected", new File(["a"], "a.mid"))
+    await drop(midiInputs(form)[0], new File(["a"], "a.mid"))
 
     await form.find("#partialsSource").setValue("false")
     expect((await submitted(form)).midiFiles).toBeUndefined()
@@ -119,13 +131,64 @@ describe("TrackForm: partials from MIDI files", () => {
     await useChoirMode(form)
     await chooseMidi(form)
     await form.find("#numberOfVoices").setValue(3)
-    midiInputs(form)[0].vm.$emit("fileSelected", new File(["a"], "a.mid"))
-    midiInputs(form)[1].vm.$emit("fileSelected", new File(["b"], "b.mid"))
+    await drop(midiInputs(form)[0], new File(["a"], "a.mid"))
+    await drop(midiInputs(form)[1], new File(["b"], "b.mid"))
 
     await form.find("button[type=submit]").trigger("click")
     await flushPromises()
 
     expect(saved(form)).toEqual([])
     expect(form.text()).toContain("MIDI file missing for voice 3.")
+  })
+
+  it("refuses a voice count that is not a whole number of at least 1", async () => {
+    const form = mountForm()
+    await useChoirMode(form)
+    await chooseMidi(form)
+    await drop(midiInputs(form)[0], new File(["a"], "a.mid"))
+
+    for (const count of ["", "0", "1.5"]) {
+      await form.find("#numberOfVoices").setValue(count)
+      await form.find("button[type=submit]").trigger("click")
+      await flushPromises()
+
+      expect(saved(form)).toEqual([])
+      expect(form.text()).toContain(
+        "Voice count must be a whole number of at least 1."
+      )
+    }
+  })
+})
+
+describe("TrackForm: a cleared file input", () => {
+  it("shows no file and sends no MIDI file for its voice", async () => {
+    const form = mountForm()
+    await useChoirMode(form)
+    await chooseMidi(form)
+    await drop(midiInputs(form)[0], new File(["a"], "a.mid"))
+
+    await drop(midiInputs(form)[0], null)
+    await form.find("button[type=submit]").trigger("click")
+    await flushPromises()
+
+    expect(midiInputs(form)[0].text()).toContain("No file selected")
+    expect(saved(form)).toEqual([])
+    expect(form.text()).toContain("MIDI file missing for voice 1.")
+  })
+
+  it("sends no partials file and no TTS file once they are cleared", async () => {
+    const form = mountForm()
+    await pickFile(form, "Select Partials File", new File(["p"], "p.txt"))
+    await pickFile(form, "Select Text to Speech File", new File(["t"], "t.srt"))
+
+    await pickFile(form, "Select Partials File", null)
+    await pickFile(form, "Select Text to Speech File", null)
+    const track = await submitted(form)
+
+    expect(fileInput(form, "Select Partials File").text()).toContain(
+      "No file selected"
+    )
+    expect(track.partialFile).toBeNull()
+    expect(Object.values(track.ttsFiles).flatMap(Object.values)).toEqual([])
   })
 })

@@ -2,7 +2,8 @@
 import HeadlineWithCancelButton from "../components/HeadlineWithCancelButton.vue"
 import FileUploadInput from "../components/FileUploadInput.vue"
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef } from "vue"
-import { StoreTrack, TtsFileDownloadInformation } from "../types"
+import { midiFilesInVoiceOrder } from "@server/types/UploadPartName"
+import { StoreTrack } from "../types"
 import { useI18n } from "vue-i18n"
 import { useTrackStore } from "../stores/useTrackStore"
 import { downloadTrack } from "../api/trackService"
@@ -10,38 +11,55 @@ import IconChoir from "../assets/choir.svg"
 
 const { t } = useI18n()
 
-const props = defineProps<{
-  isEditMode?: boolean
-  isViewMode?: boolean
-  trackId?: string
-  /** Stores a new track; fails with an Error whose message is for the user. */
-  save?: (track: StoreTrack) => Promise<void>
-}>()
+/** Stores the track; fails with an Error whose message is for the user. */
+type SaveTrack = (track: StoreTrack) => Promise<void>
 
-defineEmits<{
-  (event: "editTrack", track: StoreTrack): void
-}>()
+/** What the form is for: adding a track, editing a stored one, or only showing it. */
+const props = defineProps<
+  | { mode: "add"; save: SaveTrack }
+  | { mode: "edit"; trackId: string; save: SaveTrack }
+  | { mode: "view"; trackId: string }
+>()
 
-const formData = reactive({
+const isEditMode = computed(() => props.mode === "edit")
+const isViewMode = computed(() => props.mode === "view")
+const trackId = computed(() => (props.mode === "add" ? null : props.trackId))
+
+interface TrackFormData {
+  name: string
+  partialFile: File | null
+  /** The MIDI file chosen for each voice, by voice number from 0; null once its input is cleared. */
+  midiFiles: Record<number, File | null>
+  mode: "choir" | "nonChoir"
+  ttsFiles: Record<number, Record<string, File>>
+  notes: string
+  waveform: string
+  ttsRate: number
+  isPublic: boolean
+}
+
+const formData = reactive<TrackFormData>({
   name: "",
-  partialFile: null as File | null,
-  midiFiles: {} as Record<number, File>,
-  mode: "nonChoir" as "choir" | "nonChoir",
-  ttsFiles: {} as Record<number, Record<string, File>>,
+  partialFile: null,
+  midiFiles: {},
+  mode: "nonChoir",
+  ttsFiles: {},
   notes: "",
   waveform: "sine",
   ttsRate: 1,
   isPublic: false,
 })
 
-const handlePartialFileSelected = (file: File | null) => {
-  if (!file) {
-    return
-  }
-  formData.partialFile = file
-}
+// An emptied number field holds "" instead of a number.
+const numberOfVoices = ref<number | string>(1)
 
-const numberOfVoices = ref(1)
+/** The voice count as a whole number of at least 1, or null while the field holds anything else. */
+const voiceCount = computed(() => {
+  const count = numberOfVoices.value
+  return typeof count === "number" && Number.isInteger(count) && count >= 1
+    ? count
+    : null
+})
 
 // In choir mode the partials come either from a partials file or from one MIDI file per voice.
 const partialsFromMidi = ref(false)
@@ -49,47 +67,37 @@ const usesMidi = computed(
   () => formData.mode === "choir" && partialsFromMidi.value
 )
 
-const handleMidiFileSelected = (file: File | null, voice: number) => {
-  if (!file) {
-    return
-  }
-  formData.midiFiles[voice] = file
-}
-
-/** The first voice shown without a MIDI file, counted from 1 as the form shows voices. */
-const voiceMissingMidiFile = computed(() => {
-  if (!usesMidi.value) {
-    return null
-  }
-  for (let voice = 0; voice < numberOfVoices.value; voice++) {
-    if (!formData.midiFiles[voice]) {
-      return voice + 1
-    }
-  }
-  return null
-})
-
 /**
- * The track as it is sent: the MIDI files of the voices shown when MIDI is the partials source,
- * otherwise the partials file, never both.
+ * The track as it is sent, or why the form refuses to send it. With MIDI as the partials source it
+ * carries the MIDI files of the voices shown and needs one for each; otherwise the partials file.
  */
-const trackToStore = (): StoreTrack => {
+const trackRequest = (): { track: StoreTrack } | { rejection: string } => {
   const { partialFile, midiFiles, mode, ...fields } = formData
-  if (usesMidi.value) {
-    return {
+  if (!usesMidi.value) {
+    return { track: { ...fields, mode, partialFile } }
+  }
+  if (voiceCount.value === null) {
+    return { rejection: t("voice_count_invalid") }
+  }
+  const chosen = Object.entries(midiFiles).flatMap(([voice, file]) =>
+    file ? [{ voice: Number(voice), file }] : []
+  )
+  const inVoiceOrder = midiFilesInVoiceOrder(chosen, voiceCount.value)
+  if ("rejection" in inVoiceOrder) {
+    return inVoiceOrder
+  }
+  return {
+    track: {
       ...fields,
       mode: "choir",
       midiFiles: Object.fromEntries(
-        Object.entries(midiFiles).filter(
-          ([voice]) => Number(voice) < numberOfVoices.value
-        )
+        inVoiceOrder.files.map((file, voice) => [voice, file])
       ),
-    }
+    },
   }
-  return { ...fields, mode, partialFile }
 }
 
-/** Why the last attempt to add the track failed; each attempt starts without one. */
+/** Why the last attempt to save the track failed; each attempt starts without one. */
 const submitError = ref("")
 const submitErrorLine = useTemplateRef("submitErrorLine")
 
@@ -101,15 +109,17 @@ const showSubmitError = async (message: string) => {
 }
 
 const submitTrack = async () => {
+  if (props.mode === "view") {
+    return
+  }
   submitError.value = ""
-  if (voiceMissingMidiFile.value !== null) {
-    await showSubmitError(
-      t("midi_file_missing", { voice: voiceMissingMidiFile.value })
-    )
+  const request = trackRequest()
+  if ("rejection" in request) {
+    await showSubmitError(request.rejection)
     return
   }
   try {
-    await props.save?.(trackToStore())
+    await props.save(request.track)
   } catch (error) {
     await showSubmitError(
       error instanceof Error ? error.message : t("error.anErrorOccurred")
@@ -118,12 +128,9 @@ const submitTrack = async () => {
 }
 
 // #region Text to Speech
-const handleTtsFileSelected = async (
-  file: File | null,
-  voice: number,
-  lang: string
-) => {
+const setTtsFile = (file: File | null, voice: number, lang: string) => {
   if (!file) {
+    delete formData.ttsFiles[voice]?.[lang]
     return
   }
   if (!formData.ttsFiles[voice]) {
@@ -137,18 +144,11 @@ const ttsLanguages = ref("en-US, de-DE")
 const voiceLangCombinations = computed(() => {
   // If nonChoir, only allow 1 voice
   const allowedNumberOfVoices =
-    formData.mode === "choir" ? numberOfVoices.value : 1
-  const combinations = []
+    formData.mode === "choir" ? (voiceCount.value ?? 0) : 1
+  const combinations: { voice: number; lang: string }[] = []
   for (let i = 0; i < allowedNumberOfVoices; i++) {
     for (const lang of ttsLanguages.value.split(",")) {
-      const combination = <
-        { voice: number; lang: string; file?: TtsFileDownloadInformation }
-      >{
-        voice: i,
-        lang: lang.trim(),
-      }
-
-      combinations.push(combination)
+      combinations.push({ voice: i, lang: lang.trim() })
     }
   }
 
@@ -157,21 +157,21 @@ const voiceLangCombinations = computed(() => {
 // #endregion
 
 const title = computed(() => {
-  if (props.isEditMode && formData.name) {
+  if (isEditMode.value && formData.name) {
     return t("edit_track") + ": " + formData.name
   }
-  if (props.isViewMode && formData.name) {
+  if (isViewMode.value && formData.name) {
     return formData.name
   }
   return t("add_track")
 })
 
 const track = computed(() => {
-  if (!props.trackId) {
+  if (!trackId.value) {
     return null
   }
   const trackStore = useTrackStore()
-  return trackStore.getTrackById(props.trackId)
+  return trackStore.getTrackById(trackId.value)
 })
 
 const partialFileName = computed(() => {
@@ -191,12 +191,12 @@ const ttsFileNames = computed(() => {
 /** The voice count and the TTS files: shown while adding a track, and when viewing one with TTS files. */
 const showsVoiceInputs = computed(
   () =>
-    (!props.isEditMode && !props.isViewMode) ||
-    (props.isViewMode && ttsFileNames.value.length > 0)
+    props.mode === "add" ||
+    (props.mode === "view" && ttsFileNames.value.length > 0)
 )
 
 onMounted(() => {
-  if (!props.trackId) {
+  if (!trackId.value) {
     return
   }
 
@@ -306,17 +306,16 @@ onMounted(() => {
       <!-- MIDI File Upload -->
       <template v-if="usesMidi && !isEditMode && !isViewMode">
         <div
-          v-for="voice in numberOfVoices"
+          v-for="voice in voiceCount ?? 0"
           :key="voice"
           class="label-and-input">
           <label :for="`midiFile-${voice - 1}`">
             {{ $t("midi_file") }} - {{ $t("voice") }} {{ voice }}
           </label>
           <FileUploadInput
+            v-model="formData.midiFiles[voice - 1]"
             :buttonText="$t('midi_file_upload_button')"
-            :selectedFileName="formData.midiFiles[voice - 1]?.name"
-            accept=".mid,.midi"
-            @fileSelected="handleMidiFileSelected($event, voice - 1)" />
+            accept=".mid,.midi" />
         </div>
       </template>
 
@@ -325,10 +324,10 @@ onMounted(() => {
         <label for="partialFile">{{ $t("partial_file") }}</label>
         <FileUploadInput
           v-if="!isViewMode"
+          v-model="formData.partialFile"
           :buttonText="$t('partial_file_upload_button')"
           :selectedFileName="partialFileName"
-          accept="*.txt"
-          @fileSelected="handlePartialFileSelected" />
+          accept="*.txt" />
         <div v-else>
           <span>{{ partialFileName }}</span>
         </div>
@@ -408,14 +407,14 @@ onMounted(() => {
               <FileUploadInput
                 v-if="!isViewMode"
                 :buttonText="$t('tts_file_upload_button')"
+                :modelValue="
+                  formData.ttsFiles[combination.voice]?.[combination.lang] ??
+                  null
+                "
                 :selectedFileName="ttsFileNames[index]"
                 accept="*.srt, *.txt"
-                @fileSelected="
-                  handleTtsFileSelected(
-                    $event,
-                    combination.voice,
-                    combination.lang
-                  )
+                @update:modelValue="
+                  setTtsFile($event, combination.voice, combination.lang)
                 " />
               <div v-else>
                 <span>{{ ttsFileNames[index] }}</span>
@@ -439,7 +438,7 @@ onMounted(() => {
       <!-- Submit button -->
       <div class="flex justify-end">
         <button
-          v-if="!isViewMode && !isEditMode"
+          v-if="mode === 'add'"
           type="submit"
           class="button-primary"
           @click.prevent="submitTrack">
@@ -460,7 +459,7 @@ onMounted(() => {
           <button
             type="submit"
             class="button-primary"
-            @click.prevent="$emit('editTrack', trackToStore())">
+            @click.prevent="submitTrack">
             {{ $t("save_changes") }}
           </button>
         </div>

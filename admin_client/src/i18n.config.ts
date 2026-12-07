@@ -41,7 +41,6 @@ const i18n = createI18n({
       loading: "Loading...",
       login: "Login",
       midi_file: "MIDI File",
-      midi_file_missing: "MIDI file missing for voice {voice}.",
       midi_file_upload_button: "Select MIDI File",
       my_tracks: "My Tracks",
       name_for_voice: "Name for Voice",
@@ -79,6 +78,7 @@ const i18n = createI18n({
       view_track: "View Track",
       voice: "Voice",
       voice_count: "Voice Count",
+      voice_count_invalid: "Voice count must be a whole number of at least 1.",
       waveform: "Waveform",
       waveforms: {
         sine: "Sine",

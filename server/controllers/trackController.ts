@@ -27,7 +27,7 @@ import { ProcessingError } from '../errors/ProcessingError'
 import { ForbiddenError } from '../errors/ForbiddenError'
 import unzipper from 'unzipper'
 import { midiToFrames } from '../tools/midiToFrames'
-import { readUploadPartName } from '../types/UploadPartName'
+import { midiFilesInVoiceOrder, readUploadPartName } from '../types/UploadPartName'
 
 const uuid = require('uuid')
 
@@ -156,9 +156,9 @@ export const uploadTrack = async (req: Request, res: Response, next: NextFunctio
     return
   }
 
-  const { partialFile, midiVoices, ttsFiles } = validated
+  const { name, partialFile, midiVoices, ttsFiles } = validated
   // The frames file built from the MIDI files is stored with the uploads, like an uploaded partials file.
-  const framesFile = midiVoices.length ? framesFileFor(req.body.name, path.dirname(midiVoices[0].file.path)) : null
+  const framesFile = midiVoices.length ? framesFileFor(name, path.dirname(midiVoices[0].file.path)) : null
   try {
     if (framesFile) {
       writeFramesFile(midiVoices, framesFile.path)
@@ -181,7 +181,6 @@ export const uploadTrack = async (req: Request, res: Response, next: NextFunctio
       }
     })
 
-    const name = req.body.name
     const notes = req.body.notes
     const mode = req.body.mode
     const waveform = req.body.waveform
@@ -226,8 +225,13 @@ interface UploadParts {
   ttsFiles: TtsFileUpload[]
 }
 
-/** Why the upload cannot be used, or its files by kind. */
-const validateInputsForUpload = (req: Request, files: File[]): { rejection: string } | UploadParts => {
+/** A track upload that can be used: the track's name as the track rules read it, and its files by kind. */
+interface ValidUpload extends UploadParts {
+  name: string
+}
+
+/** Why the upload cannot be used, or the name and the files to build the track from. */
+const validateInputsForUpload = (req: Request, files: File[]): { rejection: string } | ValidUpload => {
   if (!files.length) {
     return { rejection: 'No files were uploaded.' }
   }
@@ -235,6 +239,13 @@ const validateInputsForUpload = (req: Request, files: File[]): { rejection: stri
   if (!req.body.name) {
     return { rejection: 'No name provided.' }
   }
+
+  // A field sent more than once, or with a key in brackets, arrives as an array or an object.
+  const named = new Track({ name: req.body.name })
+  if (named.validateSync(['name'])) {
+    return { rejection: 'Track name must be text.' }
+  }
+  const { name } = named
 
   if (!req.body.mode) {
     return { rejection: 'No mode provided.' }
@@ -249,26 +260,25 @@ const validateInputsForUpload = (req: Request, files: File[]): { rejection: stri
   }
 
   const parts = uploadPartsOf(files)
-  if ('rejection' in parts || !parts.midiVoices.length) {
+  if ('rejection' in parts) {
     return parts
   }
-  if (parts.partialFile) {
+  if (parts.midiVoices.length && parts.partialFile) {
     return { rejection: 'A track takes either a partials file or MIDI files, not both.' }
   }
-  if (req.body.mode !== 'choir') {
+  if (parts.midiVoices.length && req.body.mode !== 'choir') {
     return { rejection: 'MIDI files can only be used in choir mode.' }
   }
-  return parts
+  return { name, ...parts }
 }
 
 /**
  * The uploaded files by kind, read from their part names (types/UploadPartName.ts), or why they cannot
  * be used: a part name of no kind, or MIDI voices that do not run from 0 without gaps or repeats.
- * Messages count voices from 1, as the admin form shows them.
  */
 const uploadPartsOf = (files: File[]): UploadParts | { rejection: string } => {
   let partialFile: PartialFileUpload | null = null
-  const midiByVoice = new Map<number, MidiVoiceUpload>()
+  const midiFiles: { voice: number; file: MidiVoiceUpload }[] = []
   const ttsFiles: TtsFileUpload[] = []
   for (const file of files) {
     const part = readUploadPartName(file.originalname)
@@ -279,24 +289,18 @@ const uploadPartsOf = (files: File[]): UploadParts | { rejection: string } => {
       partialFile ??= { file, ...part.partialFile }
     } else if ('midiFile' in part) {
       const { voice, name } = part.midiFile
-      if (midiByVoice.has(voice)) {
-        return { rejection: `More than one MIDI file for voice ${voice + 1}.` }
-      }
-      midiByVoice.set(voice, { file, name })
+      midiFiles.push({ voice, file: { file, name } })
     } else {
       ttsFiles.push({ file, ...part.ttsFile })
     }
   }
 
-  const midiVoices = []
-  for (let voice = 0; voice < midiByVoice.size; voice++) {
-    const voiceFile = midiByVoice.get(voice)
-    if (!voiceFile) {
-      return { rejection: `MIDI file missing for voice ${voice + 1}.` }
-    }
-    midiVoices.push(voiceFile)
+  // The voices sent must run from 0, so as many voices as files are needed.
+  const midiVoices = midiFilesInVoiceOrder(midiFiles, midiFiles.length)
+  if ('rejection' in midiVoices) {
+    return midiVoices
   }
-  return { partialFile, midiVoices, ttsFiles }
+  return { partialFile, midiVoices: midiVoices.files, ttsFiles }
 }
 
 /**

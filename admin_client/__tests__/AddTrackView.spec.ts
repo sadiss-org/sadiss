@@ -24,10 +24,12 @@ type View = ReturnType<typeof mountView>
 const fillInMidiTrack = async (view: View) => {
   await view.find("#isChoir").setValue(true)
   await view.find("#partialsSource").setValue("true")
-  view
+  await view
     .findAllComponents(FileUploadInput)
     .filter(upload => upload.props("buttonText") === "Select MIDI File")[0]
-    .vm.$emit("fileSelected", new File(["a"], "alto.mid"))
+    .trigger("drop", {
+      dataTransfer: { files: [new File(["a"], "alto.mid")] },
+    })
 }
 
 const submit = async (view: View) => {
