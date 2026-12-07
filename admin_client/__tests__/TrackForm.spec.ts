@@ -67,8 +67,9 @@ const submitted = async (form: Form) => {
 
 // jsdom has no layout, so it has no scrollIntoView for the error line.
 const ownScrollIntoView = Element.prototype.scrollIntoView
+const scrollIntoView = vi.fn<Element["scrollIntoView"]>()
 beforeAll(() => {
-  Element.prototype.scrollIntoView = () => {}
+  Element.prototype.scrollIntoView = scrollIntoView
 })
 afterAll(() => {
   Element.prototype.scrollIntoView = ownScrollIntoView
@@ -190,5 +191,73 @@ describe("TrackForm: a cleared file input", () => {
     )
     expect(track.partialFile).toBeNull()
     expect(Object.values(track.ttsFiles).flatMap(Object.values)).toEqual([])
+  })
+})
+
+describe("TrackForm: the error line", () => {
+  it("sits in the form and is scrolled to the middle of the window, clear of the fixed top bar", async () => {
+    const form = mountForm()
+    await useChoirMode(form)
+    await chooseMidi(form)
+    scrollIntoView.mockClear()
+
+    await form.find("button[type=submit]").trigger("click")
+    await flushPromises()
+
+    const errorLine = form.find("form > p.text-danger")
+    expect(errorLine.text()).toBe("MIDI file missing for voice 1.")
+    expect(scrollIntoView.mock.contexts).toEqual([errorLine.element])
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      behavior: "smooth",
+      block: "center",
+    })
+  })
+})
+
+describe("TrackForm: props of each mode", () => {
+  it("warns about no missing prop when adding, editing or viewing", () => {
+    const warnings: string[] = []
+    const warnHandler = (message: string) => {
+      warnings.push(message)
+    }
+    const save = vi.fn<(track: StoreTrack) => Promise<void>>()
+    const global = {
+      plugins: [i18n, createPinia()],
+      stubs: ["RouterLink"],
+      config: { warnHandler },
+    }
+
+    mount(TrackForm, { props: { mode: "add", save }, global })
+    mount(TrackForm, { props: { mode: "edit", trackId: "t", save }, global })
+    mount(TrackForm, { props: { mode: "view", trackId: "t" }, global })
+
+    expect(warnings.filter(w => w.includes("Missing required prop"))).toEqual(
+      []
+    )
+  })
+})
+
+describe("FileUploadInput: a file picked in the file dialog", () => {
+  it("is read and then let go, so that picking it again counts as a new pick", async () => {
+    const upload = mount(FileUploadInput, {
+      props: { buttonText: "Select" },
+      global: { plugins: [i18n] },
+    })
+    const input = upload.find("input[type=file]")
+    const file = new File(["a"], "a.mid")
+    // jsdom cannot hold a picked file, so the input gets what a browser holds after a pick.
+    let value = "C:\\fakepath\\a.mid"
+    Object.defineProperty(input.element, "files", { value: [file] })
+    Object.defineProperty(input.element, "value", {
+      get: () => value,
+      set: (next: string) => {
+        value = next
+      },
+    })
+
+    await input.trigger("change")
+
+    expect(upload.emitted("update:modelValue")).toEqual([[file]])
+    expect(value).toBe("")
   })
 })

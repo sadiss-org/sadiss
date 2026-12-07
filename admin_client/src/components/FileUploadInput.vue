@@ -29,6 +29,9 @@ const handleFileUpload = (e: Event) => {
   const selectedFile =
     input.files && input.files.length > 0 ? input.files[0] : null
   handleFileSelection(selectedFile)
+  // An input still holding a file reports no change when that file is picked again, for example
+  // after a drop replaced or cleared it.
+  input.value = ""
 }
 
 const handleFileDrop = (e: DragEvent) => {

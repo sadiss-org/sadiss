@@ -14,11 +14,14 @@ const { t } = useI18n()
 /** Stores the track; fails with an Error whose message is for the user. */
 type SaveTrack = (track: StoreTrack) => Promise<void>
 
-/** What the form is for: adding a track, editing a stored one, or only showing it. */
+/**
+ * What the form is for: adding a track, editing a stored one, or only showing it. Each mode names
+ * the props it lacks as undefined, so that Vue does not require a prop another mode lacks.
+ */
 const props = defineProps<
-  | { mode: "add"; save: SaveTrack }
+  | { mode: "add"; trackId?: undefined; save: SaveTrack }
   | { mode: "edit"; trackId: string; save: SaveTrack }
-  | { mode: "view"; trackId: string }
+  | { mode: "view"; trackId: string; save?: undefined }
 >()
 
 const isEditMode = computed(() => props.mode === "edit")
@@ -103,9 +106,10 @@ const submitErrorLine = useTemplateRef("submitErrorLine")
 
 const showSubmitError = async (message: string) => {
   submitError.value = message
-  // The message sits above the form, out of sight of the submit button.
+  // The message sits at the top of the form, out of sight of the submit button. Centred in the
+  // window, it stays clear of the fixed top bar.
   await nextTick()
-  submitErrorLine.value?.scrollIntoView({ behavior: "smooth" })
+  submitErrorLine.value?.scrollIntoView({ behavior: "smooth", block: "center" })
 }
 
 const submitTrack = async () => {
@@ -217,11 +221,11 @@ onMounted(() => {
   <div class="pb-10 w-full">
     <HeadlineWithCancelButton :to="{ name: 'Tracks' }" :text="title" />
 
-    <p v-if="submitError" ref="submitErrorLine" class="text-danger">
-      {{ submitError }}
-    </p>
-
     <form>
+      <p v-if="submitError" ref="submitErrorLine" class="text-danger">
+        {{ submitError }}
+      </p>
+
       <div class="space-y-default md:space-y-0 md:flex md:justify-between">
         <!-- Choir mode -->
         <div class="flex gap-2">
