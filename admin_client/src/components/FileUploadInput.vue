@@ -10,7 +10,10 @@ const props = defineProps<{
   selectedFileName?: string
 }>()
 
-/** The chosen file; an empty selection or a drop of no file clears it. */
+/**
+ * The chosen file. Cancelling the file dialog keeps an earlier pick, because the input is emptied
+ * once it has been read and so reports no change; a drop of something that is not a file clears it.
+ */
 const file = defineModel<File | null>()
 
 const { t } = useI18n()
