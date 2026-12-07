@@ -41,8 +41,8 @@ describe('a chunk file with gaps', () => {
     chunksDir = process.env.CHUNKS_DIR
     process.env.CHUNKS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sadiss-chunks-'))
     const { ttsJson } = convertSrtToJson([
-      { path: path.join(subtitles, 'testSrtFile_choir_voice_0_en.srt'), originalname: 'voice_0_en-US' },
-      { path: path.join(subtitles, 'testSrtFile_choir_voice_0_de.srt'), originalname: 'voice_0_de-DE' }
+      { path: path.join(subtitles, 'testSrtFile_choir_voice_0_en.srt'), voice: '0', lang: 'en-US' },
+      { path: path.join(subtitles, 'testSrtFile_choir_voice_0_de.srt'), voice: '0', lang: 'de-DE' }
     ])
     const { chunks } = await chunk(undefined, ttsJson)
     fs.writeFileSync(path.join(process.env.CHUNKS_DIR, ttsTrack.chunkFileName), JSON.stringify(chunks))

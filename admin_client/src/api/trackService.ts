@@ -1,5 +1,14 @@
+import { isAxiosError } from "axios"
+import {
+  midiFilePartName,
+  partialFilePartName,
+  ttsFilePartName,
+} from "@server/types/UploadPartName"
 import { StoreTrack, Track } from "../types"
+import i18n from "../i18n.config"
 import apiClient from "./axiosInstance"
+
+const t = i18n.global.t
 
 export async function getTracks() {
   const response = await apiClient.get<{ tracks: Track[] }>("/api/tracks")
@@ -14,6 +23,16 @@ export async function getTrack(trackId: string) {
   return response.data.track
 }
 
+/** A file's name without its extension; a name without a dot is kept whole. */
+const withoutExtension = (fileName: string) => {
+  const extensionAt = fileName.lastIndexOf(".")
+  return extensionAt === -1 ? fileName : fileName.slice(0, extensionAt)
+}
+
+/**
+ * Sends a new track. Fails with an Error whose message is for the user: the server's own message
+ * when it rejects the track (400), which says what to change, and the admin's text otherwise.
+ */
 export async function storeTrack(trackData: StoreTrack) {
   const createTrackData = (trackDataToStore: StoreTrack) => {
     const data = new FormData()
@@ -24,42 +43,32 @@ export async function storeTrack(trackData: StoreTrack) {
     data.append("ttsRate", trackDataToStore.ttsRate.toString())
     data.append("isPublic", trackDataToStore.isPublic.toString())
 
-    if (trackDataToStore.partialFile) {
-      const fileNameWithoutExtension = trackDataToStore.partialFile.name.slice(
-        0,
-        trackDataToStore.partialFile.name.lastIndexOf(".")
-      )
+    const { partialFile } = trackDataToStore
+    if (partialFile) {
       data.append(
         "files",
-        trackDataToStore.partialFile,
-        `partialfile_${fileNameWithoutExtension}`
+        partialFile,
+        partialFilePartName(withoutExtension(partialFile.name))
       )
     }
 
     for (const [voice, midiFile] of Object.entries(
       trackDataToStore.midiFiles ?? {}
     )) {
-      const extensionAt = midiFile.name.lastIndexOf(".")
-      const fileNameWithoutExtension =
-        extensionAt === -1 ? midiFile.name : midiFile.name.slice(0, extensionAt)
       data.append(
         "files",
         midiFile,
-        `midifile_${voice}_${fileNameWithoutExtension}`
+        midiFilePartName(Number(voice), midiFile.name)
       )
     }
 
     for (const voice in trackDataToStore.ttsFiles) {
       for (const lang in trackDataToStore.ttsFiles[voice]) {
         const ttsFile = trackDataToStore.ttsFiles[voice][lang]
-        const fileNameWithoutExtension = ttsFile.name.slice(
-          0,
-          ttsFile.name.lastIndexOf(".")
-        )
         data.append(
           "files",
           ttsFile,
-          `ttsfile_${voice}_${lang}_${fileNameWithoutExtension}`
+          ttsFilePartName(voice, lang, withoutExtension(ttsFile.name))
         )
       }
     }
@@ -69,12 +78,24 @@ export async function storeTrack(trackData: StoreTrack) {
 
   const track = createTrackData(trackData)
 
-  const response = await apiClient.post<{ track: Track }>(
-    "/api/track/create",
-    track
-  )
-
-  return response.data!.track
+  try {
+    const response = await apiClient.post<{ track: Track }>(
+      "/api/track/create",
+      track
+    )
+    return response.data!.track
+  } catch (error) {
+    if (!isAxiosError<{ message?: string }>(error)) {
+      throw new Error(t("error.anErrorOccurred"))
+    }
+    if (!error.response) {
+      throw new Error(t("error.noResponseFromServer"))
+    }
+    if (error.response.status === 400 && error.response.data?.message) {
+      throw new Error(error.response.data.message)
+    }
+    throw new Error(t("error.anErrorOccurred"))
+  }
 }
 
 export async function editTrack(trackId: string, trackData: StoreTrack) {

@@ -2,7 +2,8 @@ import { TtsJson } from '../types'
 import { logger } from './logger'
 import fs from 'fs'
 
-export const convertSrtToJson = (srtFiles: { path: string; originalname: string }[]) => {
+/** Reads subtitle files, each with the voice and the language its lines are spoken in. */
+export const convertSrtToJson = (srtFiles: { path: string; voice: string; lang: string }[]) => {
   let ttsJson: TtsJson = {}
   const ttsLangs = new Set<string>()
   const TIMESTAMP_DELIMITER = ' --> '
@@ -11,7 +12,7 @@ export const convertSrtToJson = (srtFiles: { path: string; originalname: string 
     const data = fs.readFileSync(file.path, 'utf-8')
     const lines = data.split('\n')
 
-    const [_, voice, lang] = file.originalname.split('_')
+    const { voice, lang } = file
     ttsLangs.add(lang)
 
     let lastLineWasTimestamp = false

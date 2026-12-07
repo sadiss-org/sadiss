@@ -18,7 +18,12 @@
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+
+    /* `@server` is the server, for the upload part names both sides use */
+    "paths": {
+      "@server/*": ["../server/*"]
+    }
   },
   "include": [
     "src/**/*.ts",

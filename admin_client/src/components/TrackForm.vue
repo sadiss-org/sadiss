@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import HeadlineWithCancelButton from "../components/HeadlineWithCancelButton.vue"
 import FileUploadInput from "../components/FileUploadInput.vue"
-import { computed, onMounted, reactive, ref } from "vue"
+import { computed, nextTick, onMounted, reactive, ref, useTemplateRef } from "vue"
 import { StoreTrack, TtsFileDownloadInformation } from "../types"
 import { useI18n } from "vue-i18n"
 import { useTrackStore } from "../stores/useTrackStore"
@@ -14,10 +14,11 @@ const props = defineProps<{
   isEditMode?: boolean
   isViewMode?: boolean
   trackId?: string
+  /** Stores a new track; fails with an Error whose message is for the user. */
+  save?: (track: StoreTrack) => Promise<void>
 }>()
 
-const emit = defineEmits<{
-  (event: "storeTrack", track: StoreTrack): void
+defineEmits<{
   (event: "editTrack", track: StoreTrack): void
 }>()
 
@@ -88,17 +89,32 @@ const trackToStore = (): StoreTrack => {
   return { ...fields, mode, partialFile }
 }
 
+/** Why the last attempt to add the track failed; each attempt starts without one. */
 const submitError = ref("")
+const submitErrorLine = useTemplateRef("submitErrorLine")
 
-const submitTrack = () => {
+const showSubmitError = async (message: string) => {
+  submitError.value = message
+  // The message sits above the form, out of sight of the submit button.
+  await nextTick()
+  submitErrorLine.value?.scrollIntoView({ behavior: "smooth" })
+}
+
+const submitTrack = async () => {
+  submitError.value = ""
   if (voiceMissingMidiFile.value !== null) {
-    submitError.value = t("midi_file_missing", {
-      voice: voiceMissingMidiFile.value,
-    })
+    await showSubmitError(
+      t("midi_file_missing", { voice: voiceMissingMidiFile.value })
+    )
     return
   }
-  submitError.value = ""
-  emit("storeTrack", trackToStore())
+  try {
+    await props.save?.(trackToStore())
+  } catch (error) {
+    await showSubmitError(
+      error instanceof Error ? error.message : t("error.anErrorOccurred")
+    )
+  }
 }
 
 // #region Text to Speech
@@ -172,6 +188,13 @@ const ttsFileNames = computed(() => {
   return []
 })
 
+/** The voice count and the TTS files: shown while adding a track, and when viewing one with TTS files. */
+const showsVoiceInputs = computed(
+  () =>
+    (!props.isEditMode && !props.isViewMode) ||
+    (props.isViewMode && ttsFileNames.value.length > 0)
+)
+
 onMounted(() => {
   if (!props.trackId) {
     return
@@ -193,6 +216,10 @@ onMounted(() => {
 <template>
   <div class="pb-10 w-full">
     <HeadlineWithCancelButton :to="{ name: 'Tracks' }" :text="title" />
+
+    <p v-if="submitError" ref="submitErrorLine" class="text-danger">
+      {{ submitError }}
+    </p>
 
     <form>
       <div class="space-y-default md:space-y-0 md:flex md:justify-between">
@@ -254,11 +281,7 @@ onMounted(() => {
 
       <!-- Number of Voices -->
       <div
-        v-if="
-          formData.mode === 'choir' &&
-          ((!isEditMode && !isViewMode) ||
-            (isViewMode && ttsFileNames.length > 0))
-        "
+        v-if="formData.mode === 'choir' && showsVoiceInputs"
         class="label-and-input">
         <label for="numberOfVoices">{{ $t("voice_count") }}</label>
         <input
@@ -354,12 +377,7 @@ onMounted(() => {
       </div>
 
       <!-- Text to Speech -->
-      <div
-        v-if="
-          (!isEditMode && !isViewMode) ||
-          (isViewMode && ttsFileNames.length > 0)
-        "
-        class="space-y-2 md:space-y-6">
+      <div v-if="showsVoiceInputs" class="space-y-2 md:space-y-6">
         <p class="text-lg md:text-xl">{{ $t("text_to_speech") }}</p>
 
         <!-- Languages -->
@@ -417,8 +435,6 @@ onMounted(() => {
           rows="4"
           :disabled="isViewMode" />
       </div>
-
-      <p v-if="submitError" class="text-danger">{{ submitError }}</p>
 
       <!-- Submit button -->
       <div class="flex justify-end">

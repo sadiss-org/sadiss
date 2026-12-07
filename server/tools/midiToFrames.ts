@@ -57,6 +57,10 @@ const notesOf = (voice: MidiVoiceFile): Note[] => {
     throw reject(' is not a MIDI file.')
   }
 
+  // A file cut off inside its header parses without an error, but without one of the formats MIDI has.
+  if (![0, 1, 2].includes(midi.header.format)) {
+    throw reject(' is not a MIDI file.')
+  }
   const ticksPerBeat = midi.header.ticksPerBeat
   if (!ticksPerBeat) {
     throw reject(' counts time in SMPTE frames; export it with ticks per quarter note.')
@@ -68,62 +72,45 @@ const notesOf = (voice: MidiVoiceFile): Note[] => {
   const events = eventsByTick(midi.tracks)
   const secondsAt = tempoMap(events, ticksPerBeat)
 
-  const notes: Note[] = []
-  const open: { sounding: { pitch: number; velocity: number; tick: number } | null } = { sounding: null }
-  for (const atTick of groupedByTick(events)) {
-    const unmatchedEnds: number[] = []
-    // Ends come first in a group, so a note that begins where the previous one stops is not an overlap.
-    for (const { tick, event } of atTick) {
-      if (event.type !== 'noteOff') {
-        continue
+  // Note-ons and note-offs are paired in file order: a note-off ends the earliest sounding note of
+  // its pitch, and a note-off with nothing of its pitch sounding is ignored.
+  const paired: { startTick: number; endTick: number; pitch: number; velocity: number }[] = []
+  const sounding = new Map<number, { startTick: number; velocity: number }[]>()
+  for (const { tick, event } of events) {
+    if (event.type === 'noteOn') {
+      const started = sounding.get(event.noteNumber) ?? []
+      started.push({ startTick: tick, velocity: event.velocity })
+      sounding.set(event.noteNumber, started)
+    } else if (event.type === 'noteOff') {
+      const started = sounding.get(event.noteNumber)?.shift()
+      if (started) {
+        paired.push({ ...started, endTick: tick, pitch: event.noteNumber })
       }
-      if (open.sounding?.pitch === event.noteNumber) {
-        notes.push({
-          start: secondsAt(open.sounding.tick),
-          end: secondsAt(tick),
-          pitch: open.sounding.pitch,
-          velocity: open.sounding.velocity
-        })
-        open.sounding = null
-      } else {
-        unmatchedEnds.push(event.noteNumber)
-      }
-    }
-    for (const { tick, event } of atTick) {
-      if (event.type !== 'noteOn') {
-        continue
-      }
-      if (open.sounding) {
-        throw reject(`: notes overlap at ${secondsAt(tick).toFixed(3)} s.`)
-      }
-      open.sounding = { pitch: event.noteNumber, velocity: event.velocity, tick }
-    }
-    // A note that starts and ends at one tick has no length and makes no sound: skip it.
-    if (open.sounding && unmatchedEnds.includes(open.sounding.pitch)) {
-      open.sounding = null
     }
   }
-  if (open.sounding) {
-    throw reject(`: the note at ${secondsAt(open.sounding.tick).toFixed(3)} s never ends.`)
+  const neverEnds = [...sounding.values()].flat().sort((a, b) => a.startTick - b.startTick)[0]
+  if (neverEnds) {
+    throw reject(`: the note at ${secondsAt(neverEnds.startTick).toFixed(3)} s never ends.`)
   }
+
+  // A note that starts and ends at one tick has no length and makes no sound: skip it.
+  const lasting = paired.filter((note) => note.endTick > note.startTick).sort((a, b) => a.startTick - b.startTick)
+  lasting.forEach((note, i) => {
+    // A note may start at the tick the previous one ends.
+    if (i > 0 && note.startTick < lasting[i - 1].endTick) {
+      throw reject(`: notes overlap at ${secondsAt(note.startTick).toFixed(3)} s.`)
+    }
+  })
+  const notes = lasting.map(({ startTick, endTick, pitch, velocity }) => ({
+    start: secondsAt(startTick),
+    end: secondsAt(endTick),
+    pitch,
+    velocity
+  }))
   if (!notes.length) {
     throw reject(' has no notes.')
   }
   return notes
-}
-
-/** All tracks' events by absolute tick, the events of one tick together. */
-const groupedByTick = (events: { tick: number; event: MidiEvent }[]) => {
-  const groups: { tick: number; event: MidiEvent }[][] = []
-  for (const entry of events) {
-    const last = groups[groups.length - 1]
-    if (last && last[0].tick === entry.tick) {
-      last.push(entry)
-    } else {
-      groups.push([entry])
-    }
-  }
-  return groups
 }
 
 const eventsByTick = (tracks: MidiEvent[][]) =>

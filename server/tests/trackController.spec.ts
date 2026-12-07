@@ -6,6 +6,7 @@ import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'crypto'
 import { MidiEvent, writeMidi } from 'midi-file'
+import * as dotenv from 'dotenv'
 import { agent } from './setupTests'
 import { mockUser } from './setupTests'
 
@@ -86,6 +87,58 @@ describe('trackController test', () => {
       expect(res.body.mode).toBe(testTrack.mode)
       expect(res.body.waveform).toBe(testTrack.waveform)
       expect(res.body.partialFile.origName).toBe('testPartialFile.txt')
+    })
+
+    it('keeps the uploaded files in the uploads folder the test settings name', async () => {
+      const testUploads = dotenv.parse(fs.readFileSync('.env.test')).UPLOADS_DIR
+
+      const res = await agent
+        .post('/api/track/create')
+        .attach('files', 'tests/testFiles/testPartialFile.txt', 'partialfile_testPartialFile')
+        .field('name', 'test track')
+        .field('mode', 'choir')
+        .field('waveform', 'sine')
+        .expect(201)
+
+      expect(fs.existsSync(path.join(testUploads, res.body.partialFile.fileName))).toBe(true)
+    })
+
+    it('reads a partials file whose name contains another kind of part name as the partials file only', async () => {
+      const res = await agent
+        .post('/api/track/create')
+        .attach('files', 'tests/testFiles/testPartialFile.txt', 'partialfile_my_ttsfile_take')
+        .field('name', 'test track')
+        .field('mode', 'choir')
+        .field('waveform', 'sine')
+        .expect(201)
+
+      expect(res.body.partialFile.origName).toBe('my_ttsfile_take.txt')
+      expect(res.body.ttsFiles).toEqual([])
+    })
+
+    it('keeps a TTS file name that contains underscores whole', async () => {
+      const res = await agent
+        .post('/api/track/create')
+        .attach('files', 'tests/testFiles/testSrtFile.txt', 'ttsfile_1_de-DE_my_take')
+        .field('name', 'test track')
+        .field('mode', 'choir')
+        .field('waveform', 'sine')
+        .expect(201)
+
+      expect(res.body.ttsFiles).toEqual([expect.objectContaining({ voice: '1', lang: 'de-DE', origName: 'my_take.txt' })])
+    })
+
+    it('rejects a file part whose name says neither partials, MIDI nor TTS', async () => {
+      const res = await agent
+        .post('/api/track/create')
+        .attach('files', 'tests/testFiles/testPartialFile.txt', 'partialfile_testPartialFile')
+        .attach('files', 'tests/testFiles/testSrtFile.txt', 'subtitles_0_en-US_take')
+        .field('name', 'test track')
+        .field('mode', 'choir')
+        .field('waveform', 'sine')
+        .expect(400)
+
+      expect(res.body.message).toBe('File "subtitles_0_en-US_take" is not named as a partials, MIDI or TTS file.')
     })
 
     it('should create track if TTS .srt file and necessary fields provided', async () => {
@@ -243,6 +296,36 @@ describe('trackController test', () => {
         'partials-count 2'
       ])
       expect(leftoverUploads(soprano.marker, alto.marker)).toEqual([])
+    })
+
+    it('reads a MIDI file whose name contains another kind of part name as a MIDI file only', async () => {
+      const midi = oneNote()
+
+      const res = await create().attach('files', midi.bytes, 'midifile_0_my_ttsfile_take.mid').expect(201)
+
+      expect(res.body.partialsCount).toBe(1)
+      expect(res.body.ttsFiles).toEqual([])
+    })
+
+    it('deletes each upload once when a voice is rejected', async () => {
+      const unlinked: string[] = []
+      const unlink = fs.unlinkSync
+      vi.spyOn(fs, 'unlinkSync').mockImplementation((file) => {
+        unlinked.push(String(file))
+        unlink(file)
+      })
+      const overlapping = markedMidi([
+        { tick: 0, length: 960, pitch: 60 },
+        { tick: 480, length: 960, pitch: 62 }
+      ])
+
+      await create()
+        .attach('files', oneNote().bytes, 'midifile_0_soprano')
+        .attach('files', overlapping.bytes, 'midifile_1_alto')
+        .expect(400)
+
+      expect(unlinked.length).toBeGreaterThanOrEqual(2)
+      expect(new Set(unlinked).size).toBe(unlinked.length)
     })
 
     it('builds the frames of the example MIDI file', async () => {

@@ -1,6 +1,6 @@
-import { mount } from "@vue/test-utils"
+import { flushPromises, mount } from "@vue/test-utils"
 import { createPinia } from "pinia"
-import { describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import FileUploadInput from "../src/components/FileUploadInput.vue"
 import TrackForm from "../src/components/TrackForm.vue"
 import i18n from "../src/i18n.config"
@@ -8,6 +8,7 @@ import { StoreTrack } from "../src/types"
 
 const mountForm = () =>
   mount(TrackForm, {
+    props: { save: vi.fn<(track: StoreTrack) => Promise<void>>() },
     global: { plugins: [i18n, createPinia()], stubs: ["RouterLink"] },
   })
 
@@ -33,16 +34,35 @@ const midiInputs = (form: Form) =>
     .findAllComponents(FileUploadInput)
     .filter(upload => upload.props("buttonText") === "Select MIDI File")
 
+/** The tracks the form has handed to its save, oldest first. */
+const saved = (form: Form) => {
+  const save = form.props("save")
+  if (!save) {
+    throw new Error("the form was mounted without a save")
+  }
+  return vi.mocked(save).mock.calls
+}
+
 const submitted = async (form: Form) => {
   await form.find("button[type=submit]").trigger("click")
-  const emitted = form.emitted<[StoreTrack]>("storeTrack")
-  if (!emitted) {
+  await flushPromises()
+  const calls = saved(form)
+  if (!calls.length) {
     throw new Error("the form sent nothing")
   }
-  return emitted[emitted.length - 1][0]
+  return calls[calls.length - 1][0]
 }
 
 describe("TrackForm: partials from MIDI files", () => {
+  // jsdom has no layout, so it has no scrollIntoView for the error line.
+  const ownScrollIntoView = Element.prototype.scrollIntoView
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = () => {}
+  })
+  afterAll(() => {
+    Element.prototype.scrollIntoView = ownScrollIntoView
+  })
+
   it("shows one MIDI input per voice instead of the partials file input", async () => {
     const form = mountForm()
     await useChoirMode(form)
@@ -103,8 +123,9 @@ describe("TrackForm: partials from MIDI files", () => {
     midiInputs(form)[1].vm.$emit("fileSelected", new File(["b"], "b.mid"))
 
     await form.find("button[type=submit]").trigger("click")
+    await flushPromises()
 
-    expect(form.emitted("storeTrack")).toBeUndefined()
+    expect(saved(form)).toEqual([])
     expect(form.text()).toContain("MIDI file missing for voice 3.")
   })
 })

@@ -181,13 +181,32 @@ describe('midiToFrames', () => {
   })
 
   it('reads a file with a tempo track and one note track, written with running status', () => {
-    const notes = [
-      { tick: 0, length: 960, pitch: 60 },
-      { tick: 1920, length: 960, pitch: 62 }
+    // Each note ends with a note-on of velocity 0, so every event after the first is a note-on on one
+    // channel and is written without its status byte.
+    const notes: MidiEvent[] = [
+      { deltaTime: 0, type: 'noteOn', channel: 0, noteNumber: 60, velocity: 60 },
+      { deltaTime: 480, type: 'noteOn', channel: 0, noteNumber: 60, velocity: 0 },
+      { deltaTime: 480, type: 'noteOn', channel: 0, noteNumber: 62, velocity: 60 },
+      { deltaTime: 480, type: 'noteOn', channel: 0, noteNumber: 62, velocity: 0 },
+      { deltaTime: 0, type: 'endOfTrack', meta: true }
     ]
-    const formatOne = midiBytes([trackEvents([], [tempo(0, 120)]), trackEvents(notes)], 1, true)
+    const tempoTrack = trackEvents([], [tempo(0, 60)])
+    const formatOne = midiBytes([tempoTrack, notes], 1, true)
+    expect(formatOne.length).toBeLessThan(midiBytes([tempoTrack, notes], 1, false).length)
 
-    expect(midiToFrames([{ name: 'formatOne', bytes: formatOne }])).toBe(midiToFrames([voice('formatZero', notes)]))
+    // At 60 bpm a beat (480 ticks) is one second.
+    const sameNotesFormatZero = trackEvents(
+      [
+        { tick: 0, length: 480, pitch: 60 },
+        { tick: 960, length: 480, pitch: 62 }
+      ],
+      [tempo(0, 60)]
+    )
+    expect(midiToFrames([{ name: 'formatOne', bytes: formatOne }])).toBe(
+      midiToFrames([{ name: 'formatZero', bytes: midiBytes([sameNotesFormatZero]) }])
+    )
+    const { frames } = parseFrames(midiToFrames([{ name: 'formatOne', bytes: formatOne }]))
+    expect(frames[frames.length - 1].time).toBe(3)
   })
 
   it('rejects a voice whose notes overlap, naming the file and the time', () => {
@@ -245,6 +264,36 @@ describe('midiToFrames', () => {
     expect(frames[frames.length - 1].time).toBe(0.5)
   })
 
+  it('keeps a note whose start comes after a stray note-off at the same tick', () => {
+    const strayNoteOff: MidiEvent[] = [
+      { deltaTime: 0, type: 'noteOn', channel: 0, noteNumber: 60, velocity: 60 },
+      { deltaTime: 480, type: 'noteOff', channel: 0, noteNumber: 60, velocity: 64 },
+      { deltaTime: 480, type: 'noteOff', channel: 0, noteNumber: 62, velocity: 64 },
+      { deltaTime: 0, type: 'noteOn', channel: 0, noteNumber: 62, velocity: 60 },
+      { deltaTime: 960, type: 'noteOff', channel: 0, noteNumber: 62, velocity: 64 },
+      { deltaTime: 0, type: 'endOfTrack', meta: true }
+    ]
+
+    const { frames } = parseFrames(midiToFrames([{ name: 'stray', bytes: midiBytes([strayNoteOff]) }]))
+
+    expect(frames[frames.length - 1].time).toBe(2)
+    expect(frameAt(frames, 1.5)?.partials[0].freq).toBeCloseTo(293.664768, 5)
+  })
+
+  it('ends the note that started first when a pitch starts again before its note-off', () => {
+    const sameTick: MidiEvent[] = [
+      { deltaTime: 0, type: 'noteOn', channel: 0, noteNumber: 60, velocity: 60 },
+      { deltaTime: 960, type: 'noteOn', channel: 0, noteNumber: 60, velocity: 60 },
+      { deltaTime: 0, type: 'noteOff', channel: 0, noteNumber: 60, velocity: 64 },
+      { deltaTime: 960, type: 'noteOff', channel: 0, noteNumber: 60, velocity: 64 },
+      { deltaTime: 0, type: 'endOfTrack', meta: true }
+    ]
+
+    const { frames } = parseFrames(midiToFrames([{ name: 'repeat', bytes: midiBytes([sameTick]) }]))
+
+    expect(frames[frames.length - 1].time).toBe(2)
+  })
+
   it('rejects a voice without notes', () => {
     expect(rejectionOf(() => midiToFrames([voice('empty', [])]))).toBe('Voice file "empty" has no notes.')
   })
@@ -268,6 +317,12 @@ describe('midiToFrames', () => {
 
     expect(rejectionOf(() => midiToFrames([{ name: 'smpte', bytes: Uint8Array.from(writeMidi(data)) }]))).toBe(
       'Voice file "smpte" counts time in SMPTE frames; export it with ticks per quarter note.'
+    )
+  })
+
+  it('rejects a file that has only the start of a MIDI header as not MIDI', () => {
+    expect(rejectionOf(() => midiToFrames([{ name: 'cut', bytes: Buffer.from('MThd') }]))).toBe(
+      'Voice file "cut" is not a MIDI file.'
     )
   })
 
