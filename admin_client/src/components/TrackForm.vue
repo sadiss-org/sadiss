@@ -24,6 +24,7 @@ defineEmits<{
 const formData = reactive<StoreTrack>({
   name: "",
   partialFile: null as File | null,
+  midiFiles: {},
   mode: "nonChoir",
   ttsFiles: {} as Record<number, Record<string, File>>,
   notes: "",
@@ -38,6 +39,37 @@ const handlePartialFileSelected = (file: File | null) => {
   }
   formData.partialFile = file
 }
+
+const numberOfVoices = ref(1)
+
+// In choir mode the partials come either from a partials file or from one MIDI file per voice.
+const partialsFromMidi = ref(false)
+const usesMidi = computed(
+  () => formData.mode === "choir" && partialsFromMidi.value
+)
+
+const handleMidiFileSelected = (file: File | null, voice: number) => {
+  if (!file) {
+    return
+  }
+  formData.midiFiles[voice] = file
+}
+
+/**
+ * The track as it is sent: the MIDI files of the voices shown when MIDI is the partials source,
+ * otherwise the partials file, never both.
+ */
+const trackToStore = (): StoreTrack => ({
+  ...formData,
+  partialFile: usesMidi.value ? null : formData.partialFile,
+  midiFiles: usesMidi.value
+    ? Object.fromEntries(
+        Object.entries(formData.midiFiles).filter(
+          ([voice]) => Number(voice) < numberOfVoices.value
+        )
+      )
+    : {},
+})
 
 // #region Text to Speech
 const handleTtsFileSelected = async (
@@ -55,7 +87,6 @@ const handleTtsFileSelected = async (
 }
 
 const ttsLanguages = ref("en-US, de-DE")
-const numberOfVoices = ref(1)
 
 const voiceLangCombinations = computed(() => {
   // If nonChoir, only allow 1 voice
@@ -191,8 +222,53 @@ onMounted(() => {
           :disabled="isViewMode" />
       </div>
 
+      <!-- Number of Voices -->
+      <div
+        v-if="
+          formData.mode === 'choir' &&
+          ((!isEditMode && !isViewMode) ||
+            (isViewMode && ttsFileNames.length > 0))
+        "
+        class="label-and-input">
+        <label for="numberOfVoices">{{ $t("voice_count") }}</label>
+        <input
+          type="number"
+          id="numberOfVoices"
+          v-model="numberOfVoices"
+          min="1"
+          :disabled="isViewMode" />
+      </div>
+
+      <!-- Partials Source -->
+      <div
+        v-if="formData.mode === 'choir' && !isEditMode && !isViewMode"
+        class="label-and-input">
+        <label for="partialsSource">{{ $t("partials_source") }}</label>
+        <select id="partialsSource" v-model="partialsFromMidi" class="input">
+          <option :value="false">{{ $t("partials_source_file") }}</option>
+          <option :value="true">{{ $t("partials_source_midi") }}</option>
+        </select>
+      </div>
+
+      <!-- MIDI File Upload -->
+      <template v-if="usesMidi && !isEditMode && !isViewMode">
+        <div
+          v-for="voice in numberOfVoices"
+          :key="voice"
+          class="label-and-input">
+          <label :for="`midiFile-${voice - 1}`">
+            {{ $t("midi_file") }} - {{ $t("voice") }} {{ voice }}
+          </label>
+          <FileUploadInput
+            :buttonText="$t('midi_file_upload_button')"
+            :selectedFileName="formData.midiFiles[voice - 1]?.name"
+            accept=".mid,.midi"
+            @fileSelected="handleMidiFileSelected($event, voice - 1)" />
+        </div>
+      </template>
+
       <!-- Partial File Upload -->
-      <div v-if="!isEditMode" class="label-and-input">
+      <div v-if="!isEditMode && !usesMidi" class="label-and-input">
         <label for="partialFile">{{ $t("partial_file") }}</label>
         <FileUploadInput
           v-if="!isViewMode"
@@ -269,19 +345,6 @@ onMounted(() => {
             :disabled="isViewMode" />
         </div>
 
-        <!-- Number of Voices -->
-        <div v-if="formData.mode === 'choir'" class="label-and-input">
-          <label for="numberOfVoices" class="md:!text-lg">{{
-            $t("voice_count")
-          }}</label>
-          <input
-            type="number"
-            id="numberOfVoices"
-            v-model="numberOfVoices"
-            min="1"
-            :disabled="isViewMode" />
-        </div>
-
         <!-- TTS File Upload -->
         <div class="space-y-2">
           <div
@@ -331,7 +394,7 @@ onMounted(() => {
           v-if="!isViewMode && !isEditMode"
           type="submit"
           class="button-primary"
-          @click.prevent="$emit('storeTrack', formData)">
+          @click.prevent="$emit('storeTrack', trackToStore())">
           {{ $t("add_track") }}
         </button>
 

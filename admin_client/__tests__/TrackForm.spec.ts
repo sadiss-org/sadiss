@@ -1,0 +1,96 @@
+import { mount } from "@vue/test-utils"
+import { createPinia } from "pinia"
+import { describe, expect, it } from "vitest"
+import FileUploadInput from "../src/components/FileUploadInput.vue"
+import TrackForm from "../src/components/TrackForm.vue"
+import i18n from "../src/i18n.config"
+import { StoreTrack } from "../src/types"
+
+const mountForm = () =>
+  mount(TrackForm, {
+    global: { plugins: [i18n, createPinia()], stubs: ["RouterLink"] },
+  })
+
+type Form = ReturnType<typeof mountForm>
+
+const useChoirMode = (form: Form) => form.find("#isChoir").setValue(true)
+
+const chooseMidi = (form: Form) =>
+  form.find("#partialsSource").setValue("true")
+
+const pickFile = (form: Form, buttonText: string, file: File) => {
+  const input = form
+    .findAllComponents(FileUploadInput)
+    .find(upload => upload.props("buttonText") === buttonText)
+  if (!input) {
+    throw new Error(`no file input "${buttonText}"`)
+  }
+  input.vm.$emit("fileSelected", file)
+}
+
+const midiInputs = (form: Form) =>
+  form
+    .findAllComponents(FileUploadInput)
+    .filter(upload => upload.props("buttonText") === "Select MIDI File")
+
+const submitted = async (form: Form) => {
+  await form.find("button[type=submit]").trigger("click")
+  const emitted = form.emitted<[StoreTrack]>("storeTrack")
+  if (!emitted) {
+    throw new Error("the form sent nothing")
+  }
+  return emitted[emitted.length - 1][0]
+}
+
+describe("TrackForm: partials from MIDI files", () => {
+  it("shows one MIDI input per voice instead of the partials file input", async () => {
+    const form = mountForm()
+    await useChoirMode(form)
+
+    await chooseMidi(form)
+    await form.find("#numberOfVoices").setValue(3)
+
+    expect(form.text()).not.toContain("Select Partials File")
+    expect(midiInputs(form).length).toBe(3)
+  })
+
+  it("offers MIDI only in choir mode", () => {
+    const form = mountForm()
+
+    expect(form.find("#partialsSource").exists()).toBe(false)
+    expect(midiInputs(form).length).toBe(0)
+  })
+
+  it("sends the MIDI files of the voices shown and no partials file", async () => {
+    const form = mountForm()
+    await useChoirMode(form)
+    pickFile(form, "Select Partials File", new File(["p"], "partials.txt"))
+    await chooseMidi(form)
+    await form.find("#numberOfVoices").setValue(2)
+    const soprano = new File(["a"], "soprano.mid")
+    const alto = new File(["b"], "alto.mid")
+    midiInputs(form)[0].vm.$emit("fileSelected", soprano)
+    midiInputs(form)[1].vm.$emit("fileSelected", alto)
+
+    // Fewer voices than files chosen: the file of the voice no longer shown is not sent.
+    await form.find("#numberOfVoices").setValue(1)
+    const track = await submitted(form)
+
+    expect(track.partialFile).toBeNull()
+    expect(track.midiFiles).toEqual({ 0: soprano })
+  })
+
+  it("sends no MIDI files once the partials file is chosen again or choir mode is left", async () => {
+    const form = mountForm()
+    await useChoirMode(form)
+    await chooseMidi(form)
+    midiInputs(form)[0].vm.$emit("fileSelected", new File(["a"], "a.mid"))
+
+    await form.find("#partialsSource").setValue("false")
+    expect((await submitted(form)).midiFiles).toEqual({})
+
+    await chooseMidi(form)
+    await form.find("#isChoir").setValue(false)
+    expect((await submitted(form)).midiFiles).toEqual({})
+  })
+})

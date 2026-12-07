@@ -36,6 +36,19 @@ export async function storeTrack(trackData: StoreTrack) {
       )
     }
 
+    for (const voice in trackDataToStore.midiFiles) {
+      const midiFile = trackDataToStore.midiFiles[voice]
+      const fileNameWithoutExtension = midiFile.name.slice(
+        0,
+        midiFile.name.lastIndexOf(".")
+      )
+      data.append(
+        "files",
+        midiFile,
+        `midifile_${voice}_${fileNameWithoutExtension}`
+      )
+    }
+
     for (const voice in trackDataToStore.ttsFiles) {
       for (const lang in trackDataToStore.ttsFiles[voice]) {
         const ttsFile = trackDataToStore.ttsFiles[voice][lang]
