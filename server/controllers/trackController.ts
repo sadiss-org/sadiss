@@ -26,7 +26,6 @@ import {
 import { InvalidInputError } from '../errors/InvalidInputError'
 import { NotFoundError } from '../errors/NotFoundError'
 import { ProcessingError } from '../errors/ProcessingError'
-import { ForbiddenError } from '../errors/ForbiddenError'
 import unzipper from 'unzipper'
 import { midiToFrames } from '../tools/midiToFrames'
 import { midiFilesInVoiceOrder, readUploadPartName } from '../types/UploadPartName'
@@ -431,23 +430,19 @@ export const downloadTrack = async (req: Request, res: Response, next: NextFunct
 }
 
 export const uploadZip = async (req: Request, res: Response, next: NextFunction) => {
-  if (!req.headers.cookie) {
-    throw new ForbiddenError('Forbidden.')
-  }
-
-  if (!req.file) {
-    throw new InvalidInputError('No file uploaded.')
-  }
-
-  const extractPath = path.join(process.cwd(), 'public', `${uuid.v4()}`)
-
-  if (!fs.existsSync(extractPath)) {
-    fs.mkdirSync(extractPath, { recursive: true })
-  }
-
-  const zipFilePath = req.file.path
-
   try {
+    if (!req.file) {
+      throw new InvalidInputError('No file uploaded.')
+    }
+
+    const extractPath = path.join(process.cwd(), 'public', `${uuid.v4()}`)
+
+    if (!fs.existsSync(extractPath)) {
+      fs.mkdirSync(extractPath, { recursive: true })
+    }
+
+    const zipFilePath = req.file.path
+
     await fs
       .createReadStream(zipFilePath)
       .pipe(unzipper.Extract({ path: extractPath }))
@@ -463,7 +458,8 @@ export const uploadZip = async (req: Request, res: Response, next: NextFunction)
       trackJsonPath,
       extractPath,
       process.env.API_BASE_URL + '/api/track/create',
-      req.headers.cookie
+      // The login cookie authenticateToken has already checked, so the upload is made as the caller.
+      `jwt=${req.cookies.jwt}`
     )
 
     if (uploadSuccessful) {

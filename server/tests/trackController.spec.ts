@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto'
 import { MidiEvent, writeMidi } from 'midi-file'
 import * as dotenv from 'dotenv'
 import { agent } from './setupTests'
-import { mockUser } from './setupTests'
+import { authCookie, mockUser } from './setupTests'
 
 describe('trackController test', () => {
   /** A track another account created, with no files: enough to be found or refused. */
@@ -878,12 +878,14 @@ describe('trackController test', () => {
       const trackService = await import('../services/trackService')
       const mockUploadTrackFromJson = vi.spyOn(trackService, 'uploadTrackFromJson').mockResolvedValueOnce(true)
       await agent.post('/api/track/upload-zip').attach('file', 'tests/testFiles/testZipFile.zip').expect(201)
-      expect(mockUploadTrackFromJson).toHaveBeenCalled()
+      // The upload is made as the caller, with the caller's login cookie.
+      expect(mockUploadTrackFromJson).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(String), authCookie)
     })
 
-    // it('should return 400 if no file provided', async () => {
-    //   await agent.post('/api/track/upload-zip').expect(400)
-    // })
+    it('should return 400 if no file provided', async () => {
+      const res = await agent.post('/api/track/upload-zip').expect(400)
+      expect(res.body).toEqual({ message: 'No file uploaded.' })
+    })
   })
 })
 
