@@ -1,5 +1,6 @@
 import { Track, TrackPerformance } from '../models'
-import { createTestTrack, createTestTrackPerformance } from './testUtils'
+import { createTestPerformance, createTestTrack, createTestTrackPerformance } from './testUtils'
+import { SadissPerformance } from '../models/sadissPerformance'
 import { generateMockId } from './testUtils'
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'fs'
@@ -582,6 +583,71 @@ describe('trackController test', () => {
       expect(after!.chunkFileName).toBe(before!.chunkFileName)
       expect(after!.partialFile).toEqual(before!.partialFile)
       expect(after!.ttsFiles).toEqual(before!.ttsFiles)
+    })
+
+    describe('a public performance holds only public tracks', () => {
+      const addToPerformance = (trackId: unknown, performanceId: unknown) =>
+        agent.post('/api/add-tracks-to-performance').send({ trackIds: [trackId], performanceId }).expect(201)
+
+      it('should refuse to make a track private while a public performance holds it, and store nothing', async () => {
+        const track = await createTestTrack('partials')
+        const performanceId = await createTestPerformance(true)
+        await SadissPerformance.findByIdAndUpdate(performanceId, { name: 'Open Air' })
+        await addToPerformance(track._id, performanceId)
+
+        const res = await agent
+          .post(`/api/track/edit/${track._id}`)
+          .field('name', 'renamed')
+          .field('isPublic', false)
+          .expect(400)
+
+        expect(res.body.error).toContain('Open Air')
+        expect(res.body.error).toContain('make those performances private or remove the track from them')
+        const stored = await Track.findById(track._id).lean()
+        expect(stored!.isPublic).toBe(true)
+        expect(stored!.name).toBe('test track')
+      })
+
+      it('should make a track private that only private performances hold', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(false))
+
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('isPublic', false).expect(200)
+
+        expect(res.body.isPublic).toBe(false)
+      })
+
+      it('should make a track private once it is removed from the public performance', async () => {
+        const track = await createTestTrack('partials')
+        const added = await addToPerformance(track._id, await createTestPerformance(true))
+        await agent
+          .post('/api/track-performance/delete')
+          .send({ trackPerformanceId: added.body.trackPerformances[0]._id })
+          .expect(200)
+
+        await agent.post(`/api/track/edit/${track._id}`).field('isPublic', false).expect(200)
+      })
+
+      it('should edit other fields of a private track that stored data already has in a public performance', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+        await Track.findByIdAndUpdate(track._id, { isPublic: false })
+
+        await agent.post(`/api/track/edit/${track._id}`).field('name', 'renamed').field('isPublic', false).expect(200)
+      })
+
+      it('should edit other fields of a public track in a public performance', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+
+        const res = await agent
+          .post(`/api/track/edit/${track._id}`)
+          .field('name', 'renamed')
+          .field('isPublic', true)
+          .expect(200)
+
+        expect(res.body.name).toBe('renamed')
+      })
     })
 
     it('should not edit track if the TTS rate is not a number or outside 0.2 to 1.5', async () => {

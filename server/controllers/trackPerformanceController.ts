@@ -4,6 +4,7 @@ import { SadissPerformance, Track } from '../models'
 import { Types } from 'mongoose'
 import { isValidObjectId } from 'mongoose'
 import { setStartTime } from '../services/trackPerformanceService'
+import { breaksPublicPerformanceRule } from '../services/publicPerformanceRule'
 import { InvalidInputError, ProcessingError } from '../errors'
 
 export const addTracksToPerformance = async (req: Request, res: Response) => {
@@ -32,7 +33,7 @@ export const addTracksToPerformance = async (req: Request, res: Response) => {
         return res.status(404).send({ error: 'One or more tracks not found' })
       }
 
-      const privateTrack = tracks.find((track) => !track.isPublic)
+      const privateTrack = tracks.find((track) => breaksPublicPerformanceRule(track, performance))
       if (privateTrack) {
         return res.status(400).send({ message: 'Cannot add private track to public performance' })
       }

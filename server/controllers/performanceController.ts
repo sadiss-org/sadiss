@@ -3,6 +3,7 @@ import { isValidObjectId } from 'mongoose'
 import { SadissPerformance, visibleTo } from '../models/sadissPerformance'
 import { User } from '../models/user'
 import { TrackPerformance } from '../models'
+import { listNames, publicPerformanceRuleBreaches } from '../services/publicPerformanceRule'
 
 // Get all performances that are public or owned by the user
 export const getPerformances = async (req: Request, res: Response) => {
@@ -180,6 +181,16 @@ export const editPerformance = async (req: Request, res: Response) => {
 
     if (isPublic !== undefined) {
       performance.isPublic = isPublic
+    }
+
+    const breaches = await publicPerformanceRuleBreaches({ performance })
+    if (breaches.length) {
+      const trackNames = listNames(breaches.map((breach) => breach.trackName))
+      return res.status(400).json({
+        error:
+          `A public performance can hold only public tracks, and this performance holds these private tracks: ${trackNames}. ` +
+          'To make the performance public, first make those tracks public or remove them from it.'
+      })
     }
 
     await performance.save()
