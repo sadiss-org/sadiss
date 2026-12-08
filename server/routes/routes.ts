@@ -1,7 +1,11 @@
 import express from 'express'
 import passport from 'passport'
 import { authenticateToken } from '../auth'
-import { validatePerformanceAccess } from '../middlewares/validatePerformanceAccess'
+import {
+  validatePerformanceAccess,
+  validateTrackPerformanceAccess,
+  validateTrackPerformancesAccess
+} from '../middlewares/validatePerformanceAccess'
 import { validateTrackAccess } from '../middlewares/validateTrackAccess'
 import { validateLoginInput } from '../middlewares/validateLoginInput'
 import {
@@ -92,13 +96,13 @@ router.post('/api/performance/edit/:id', editPerformance)
 
 /* TRACKPERFORMANCE */
 // Add track to performance
-router.post('/api/add-tracks-to-performance', addTracksToPerformance)
+router.post('/api/add-tracks-to-performance', validatePerformanceAccess, validateTrackAccess, addTracksToPerformance)
 // Update sortOrder of trackPerformance
-router.post('/api/track-performance/update-order', updateTrackPerformanceOrder)
+router.post('/api/track-performance/update-order', validateTrackPerformancesAccess, updateTrackPerformanceOrder)
 
-router.post('/api/track-performance/set-start-time', updateStartTime)
+router.post('/api/track-performance/set-start-time', validateTrackPerformanceAccess, updateStartTime)
 
-router.post('/api/track-performance/delete', deleteTrackFromPerformance)
+router.post('/api/track-performance/delete', validateTrackPerformanceAccess, deleteTrackFromPerformance)
 
 /* PERFORMANCE VIEW */
 // Get performance with tracks

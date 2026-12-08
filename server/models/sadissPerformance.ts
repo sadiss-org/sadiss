@@ -17,4 +17,8 @@ export const visibleTo = (userId: Types.ObjectId | string) => ({
   deleted: { $ne: true }
 })
 
+/** Whether an account may change a performance: its tracks, their order and start times, its name, or delete it. Only its creator may. */
+export const mayChange = (userId: Types.ObjectId | string, performance: Pick<SadissPerformanceDocument, 'creator'>) =>
+  performance.creator.toString() === userId.toString()
+
 export const SadissPerformance = model<SadissPerformanceDocument>('SadissPerformance', sadissPerformanceSchema)

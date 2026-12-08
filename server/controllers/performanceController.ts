@@ -1,6 +1,6 @@
 import { Response, Request } from 'express'
 import { isValidObjectId } from 'mongoose'
-import { SadissPerformance, visibleTo } from '../models/sadissPerformance'
+import { SadissPerformance, mayChange, visibleTo } from '../models/sadissPerformance'
 import { User } from '../models/user'
 import { TrackPerformance } from '../models'
 
@@ -129,8 +129,7 @@ export const deletePerformance = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Performance not found' })
     }
 
-    // Check if user owns performance
-    if (performance.creator.toString() !== req.user?._id.toString()) {
+    if (!mayChange(req.user!._id, performance)) {
       return res.status(401).json({ error: 'Unauthorized' })
     }
 
@@ -139,14 +138,14 @@ export const deletePerformance = async (req: Request, res: Response) => {
     for (const trackPerformance of trackPerformances) {
       trackPerformance.deleted = true
       trackPerformance.deletedAt = new Date()
-      trackPerformance.deletedBy = req.user?._id
+      trackPerformance.deletedBy = req.user!._id
       await trackPerformance.save()
     }
 
     // Soft delete performance
     performance.deleted = true
     performance.deletedAt = new Date()
-    performance.deletedBy = req.user?._id
+    performance.deletedBy = req.user!._id
     await performance.save()
 
     res.status(200).json({ message: 'Performance deleted' })
@@ -167,8 +166,7 @@ export const editPerformance = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Performance not found' })
     }
 
-    // Check if user owns performance
-    if (performance.creator.toString() !== req.user?._id.toString()) {
+    if (!mayChange(req.user!._id, performance)) {
       return res.status(401).json({ error: 'Unauthorized' })
     }
 

@@ -12,7 +12,8 @@ export const validateTrackAccess = async (req: Request, res: Response, next: Nex
 
     const tracks = await Track.find({ _id: { $in: trackIds } }).lean()
 
-    if (tracks.length !== trackIds.length) {
+    // The same track may be named more than once, to add it to a performance twice.
+    if (tracks.length !== new Set(trackIds.map(String)).size) {
       return res.status(404).json({ error: 'One or more tracks not found' })
     }
 
