@@ -48,7 +48,7 @@ describe("keeping the state of the room current", () => {
   })
 
   it("registers for the performance it was asked about", () => {
-    const admin = consumer("performance-1")
+    consumer("performance-1")
     latestSocket().open()
 
     expect(JSON.parse(latestSocket().sent[0])).toEqual({
@@ -58,7 +58,7 @@ describe("keeping the state of the room current", () => {
   })
 
   it("registers for the room when asked about no performance", () => {
-    const admin = consumer()
+    consumer()
     latestSocket().open()
 
     expect(JSON.parse(latestSocket().sent[0])).toEqual({ message: "isAdmin" })
@@ -67,7 +67,7 @@ describe("keeping the state of the room current", () => {
   // The registration is not something a view sends once; it is what following a
   // performance means, so every new connection makes it again.
   it("registers again on a connection that replaced a dropped one", () => {
-    const admin = consumer("performance-1")
+    consumer("performance-1")
     latestSocket().open()
     latestSocket().drop()
 
@@ -150,7 +150,7 @@ describe("keeping the state of the room current", () => {
 
   it("opens a fresh connection for whoever comes next", () => {
     consumer("performance-1").unmount()
-    const later = consumer("performance-1")
+    consumer("performance-1")
 
     expect(FakeWebSocket.opened).toHaveLength(2)
     expect(latestSocket().closed).toBe(false)

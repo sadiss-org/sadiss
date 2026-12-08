@@ -1,4 +1,4 @@
-import { Response, Request } from 'express'
+import { NextFunction, Response, Request } from 'express'
 import { isValidObjectId } from 'mongoose'
 import { SadissPerformance, visibleTo } from '../models/sadissPerformance'
 import { User } from '../models/user'
@@ -155,7 +155,7 @@ export const deletePerformance = async (req: Request, res: Response) => {
   }
 }
 
-export const editPerformance = async (req: Request, res: Response) => {
+export const editPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid performance ID' })
@@ -186,6 +186,6 @@ export const editPerformance = async (req: Request, res: Response) => {
 
     res.status(200).json({ message: 'Performance updated' })
   } catch (error) {
-    res.status(500).json({ error: 'Server error' })
+    next(error)
   }
 }
