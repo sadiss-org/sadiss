@@ -28,7 +28,7 @@ import { ForbiddenError } from '../errors/ForbiddenError'
 import unzipper from 'unzipper'
 import { midiToFrames } from '../tools/midiToFrames'
 import { midiFilesInVoiceOrder, readUploadPartName } from '../types/UploadPartName'
-import { listNames, publicPerformanceRuleBreaches } from '../services/publicPerformanceRule'
+import { validationMessage } from '../errors/validationMessage'
 
 const uuid = require('uuid')
 
@@ -376,20 +376,9 @@ export const editTrack = async (req: Request, res: Response) => {
 
     track.set(patch)
 
-    const breaches = await publicPerformanceRuleBreaches({ track })
-    if (breaches.length) {
-      const performanceNames = listNames(breaches.map((breach) => breach.performanceName))
-      res.status(400).send({
-        error:
-          `A public performance can hold only public tracks, and this track is in these public performances: ${performanceNames}. ` +
-          'To make the track private, first make those performances private or remove the track from them.'
-      })
-      return
-    }
-
     track.save((err, updatedTrack) => {
-      if (err instanceof mongoose.Error.ValidationError && err.errors.ttsRate) {
-        res.status(400).send({ error: ttsRateMessage })
+      if (err instanceof mongoose.Error.ValidationError) {
+        res.status(400).send({ error: err.errors.ttsRate ? ttsRateMessage : validationMessage(err) })
       } else if (err) {
         res.status(500).send({ error: err.message })
       } else {

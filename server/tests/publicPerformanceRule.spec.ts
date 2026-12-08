@@ -1,0 +1,149 @@
+import mongoose from 'mongoose'
+import { describe, it, expect } from 'vitest'
+import { SadissPerformance, Track, TrackPerformance, User } from '../models'
+import { mockUser } from './setupTests'
+
+// The rule is enforced by the models, so these tests write through the models
+// directly, the way any caller other than the admin routes would.
+
+const createUser = (username: string) => User.create({ username, email: `${username}@example.com`, password: 'not used' })
+
+const createTrack = (name: string, isPublic: boolean) =>
+  Track.create({ name, isPublic, mode: 'choir', waveform: 'sine', creator: mockUser.id })
+
+const createPerformance = (name: string, isPublic: boolean, creator: unknown = mockUser.id) =>
+  SadissPerformance.create({ name, isPublic, creator })
+
+const link = (track: unknown, performance: unknown) => TrackPerformance.create({ track, performance, sortOrder: 1, startTime: 0 })
+
+/** Saves the document, expecting validation to refuse it, and returns the refusal. */
+const refusal = async (save: Promise<unknown>) => {
+  const error = await save.then(
+    () => undefined,
+    (err: unknown) => err
+  )
+  if (!(error instanceof mongoose.Error.ValidationError)) {
+    throw new Error(`Expected a validation error, got ${String(error)}`)
+  }
+  return error
+}
+
+describe('a public performance holds only public tracks', () => {
+  describe('making a track private', () => {
+    it('is refused while a public performance holds it, naming the performances and their owners', async () => {
+      const bea = await createUser('Bea')
+      const track = await createTrack('Choir A', true)
+      await link(track._id, (await createPerformance('Open Air', true, bea._id))._id)
+      await link(track._id, (await createPerformance('Night Walk', true))._id)
+      await link(track._id, (await createPerformance('Rehearsal', false))._id)
+
+      track.isPublic = false
+      const error = await refusal(track.save())
+
+      expect(error.errors.isPublic.message).toContain('Open Air (owner Bea)')
+      expect(error.errors.isPublic.message).toContain(`Night Walk (owner ${mockUser.username})`)
+      expect(error.errors.isPublic.message).not.toContain('Rehearsal')
+      expect((await Track.findById(track._id).lean())!.isPublic).toBe(true)
+    })
+
+    it('is allowed when the only public performance holding it is deleted, or its link is', async () => {
+      const track = await createTrack('Choir A', true)
+      const deletedPerformance = await createPerformance('Gone', true)
+      await link(track._id, deletedPerformance._id)
+      await SadissPerformance.findByIdAndUpdate(deletedPerformance._id, { deleted: true })
+      const removedLink = await link(track._id, (await createPerformance('Open Air', true))._id)
+      await TrackPerformance.findByIdAndUpdate(removedLink._id, { deleted: true })
+
+      track.isPublic = false
+      await track.save()
+    })
+
+    it('gets the field its own answer, not the rule, when isPublic is not a boolean', async () => {
+      const track = await createTrack('Choir A', true)
+      await link(track._id, (await createPerformance('Open Air', true))._id)
+
+      track.set({ isPublic: null })
+      const error = await refusal(track.save())
+
+      expect(error.errors.isPublic.kind).toBe('required')
+      expect(error.errors.isPublic.message).not.toContain('public performance')
+    })
+  })
+
+  describe('making a performance public', () => {
+    it('is refused while it holds private tracks, naming the tracks and their owners', async () => {
+      const performance = await createPerformance('Open Air', false)
+      await link((await createTrack('Choir A', false))._id, performance._id)
+      await link((await createTrack('Drone B', true))._id, performance._id)
+
+      performance.isPublic = true
+      const error = await refusal(performance.save())
+
+      expect(error.errors.isPublic.message).toContain(`Choir A (owner ${mockUser.username})`)
+      expect(error.errors.isPublic.message).not.toContain('Drone B')
+      expect((await SadissPerformance.findById(performance._id).lean())!.isPublic).toBe(false)
+    })
+
+    it('gets the field its own answer, not the rule, when isPublic is not a boolean', async () => {
+      const performance = await createPerformance('Open Air', false)
+      await link((await createTrack('Choir A', false))._id, performance._id)
+
+      performance.set({ isPublic: null })
+      const error = await refusal(performance.save())
+
+      expect(error.errors.isPublic.kind).toBe('required')
+    })
+  })
+
+  describe('edits that leave isPublic as stored', () => {
+    it('are saved even where stored data already breaks the rule', async () => {
+      const track = await createTrack('Choir A', true)
+      const performance = await createPerformance('Open Air', true)
+      const existingLink = await link(track._id, performance._id)
+      await Track.findByIdAndUpdate(track._id, { isPublic: false })
+
+      const storedTrack = await Track.findById(track._id)
+      storedTrack!.set({ name: 'renamed', isPublic: false })
+      await storedTrack!.save()
+
+      performance.set({ name: 'renamed', isPublic: true })
+      await performance.save()
+
+      existingLink.startTime = 1000
+      await existingLink.save()
+    })
+  })
+
+  describe('linking a track to a performance', () => {
+    it('refuses a private track in a public performance, naming the track, through create', async () => {
+      const track = await createTrack('Choir A', false)
+      const performance = await createPerformance('Open Air', true)
+
+      const error = await refusal(link(track._id, performance._id))
+
+      expect(error.errors.track.message).toContain('Choir A')
+      expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
+    })
+
+    it('refuses a private track in a public performance through insertMany, and inserts none of the batch', async () => {
+      const performance = await createPerformance('Open Air', true)
+      const publicTrack = await createTrack('Drone B', true)
+      const privateTrack = await createTrack('Choir A', false)
+
+      const error = await refusal(
+        TrackPerformance.insertMany([
+          { track: publicTrack._id, performance: performance._id, sortOrder: 1, startTime: 0 },
+          { track: privateTrack._id, performance: performance._id, sortOrder: 2, startTime: 0 }
+        ])
+      )
+
+      expect(error.errors.track.message).toContain('Choir A')
+      expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
+    })
+
+    it('allows a private track in a private performance and a public track in a public one', async () => {
+      await link((await createTrack('Choir A', false))._id, (await createPerformance('Rehearsal', false))._id)
+      await link((await createTrack('Drone B', true))._id, (await createPerformance('Open Air', true))._id)
+    })
+  })
+})

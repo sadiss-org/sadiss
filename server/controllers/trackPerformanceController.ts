@@ -1,11 +1,10 @@
 import { Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
 import { SadissPerformance, Track } from '../models'
-import { Types } from 'mongoose'
-import { isValidObjectId } from 'mongoose'
+import mongoose, { Types, isValidObjectId } from 'mongoose'
 import { setStartTime } from '../services/trackPerformanceService'
-import { breaksPublicPerformanceRule } from '../services/publicPerformanceRule'
 import { InvalidInputError, ProcessingError } from '../errors'
+import { validationMessage } from '../errors/validationMessage'
 
 export const addTracksToPerformance = async (req: Request, res: Response) => {
   try {
@@ -25,18 +24,9 @@ export const addTracksToPerformance = async (req: Request, res: Response) => {
       return res.status(404).send({ error: 'Performance not found' })
     }
 
-    // If performance is public check if all tracks are public
-    if (performance.isPublic) {
-      const tracks = await Track.find({ _id: { $in: trackIds } })
-
-      if (tracks.length !== trackIds.length) {
-        return res.status(404).send({ error: 'One or more tracks not found' })
-      }
-
-      const privateTrack = tracks.find((track) => breaksPublicPerformanceRule(track, performance))
-      if (privateTrack) {
-        return res.status(400).send({ message: 'Cannot add private track to public performance' })
-      }
+    const tracksFound = await Track.countDocuments({ _id: { $in: trackIds }, deleted: { $ne: true } })
+    if (tracksFound !== trackIds.length) {
+      return res.status(404).send({ error: 'One or more tracks not found' })
     }
 
     const trackPerformancesCount = await TrackPerformance.countDocuments({ performance: performanceId })
@@ -57,6 +47,9 @@ export const addTracksToPerformance = async (req: Request, res: Response) => {
     })
     res.status(201).send({ trackPerformances: sanitizedDocuments })
   } catch (error) {
+    if (error instanceof mongoose.Error.ValidationError) {
+      return res.status(400).send({ error: validationMessage(error) })
+    }
     res.status(500).send({ error: 'Server error' })
   }
 }

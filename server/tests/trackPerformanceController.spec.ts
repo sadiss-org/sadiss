@@ -100,7 +100,22 @@ describe('trackPerformanceController test', () => {
       const trackPerformanceData = { trackIds: [track._id], performanceId: performance._id }
       const res = await agent.post('/api/add-tracks-to-performance').send(trackPerformanceData)
       expect(res.status).toBe(400)
-      expect(res.body.message).toBeTruthy()
+      expect(res.body.error).toContain('Test track')
+      expect(res.body.error).toContain('A public performance can hold only public tracks')
+      expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
+    })
+
+    it.each([true, false])('should not add a deleted track (performance public: %s)', async (isPublic) => {
+      const { _id: trackId } = await createTestTrack()
+      await Track.findByIdAndUpdate(trackId, { deleted: true })
+      const performanceId = await createTestPerformance(isPublic)
+
+      await agent
+        .post('/api/add-tracks-to-performance')
+        .send({ trackIds: [trackId], performanceId })
+        .expect(404)
+
+      expect(await TrackPerformance.countDocuments({ performance: performanceId })).toBe(0)
     })
 
     it('should return a 500 error if there is an error while creating a TrackPerformance record', async () => {

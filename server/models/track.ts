@@ -1,5 +1,6 @@
 import { Schema, model } from 'mongoose'
 import { TrackDocument, TTSFileObject } from '../types'
+import { trackMayTurnPrivate } from './publicPerformanceRule'
 
 export const trackSchema = new Schema<TrackDocument>({
   name: { type: String, required: true },
@@ -20,7 +21,15 @@ export const trackSchema = new Schema<TrackDocument>({
   },
   partialFile: Object,
   ttsFiles: Array<TTSFileObject>,
-  isPublic: { type: Boolean, required: true },
+  isPublic: {
+    type: Boolean,
+    required: true,
+    validate: {
+      validator(this: TrackDocument, isPublic: unknown) {
+        return trackMayTurnPrivate(this, isPublic)
+      }
+    }
+  },
   creator: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
   deleted: Boolean,
   deletedAt: Date,
