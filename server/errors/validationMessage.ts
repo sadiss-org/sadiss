@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { InvalidInputError } from './InvalidInputError'
 
 /** Whether the schema gave this field a cast message of its own; mongoose leaves this out of its types. */
 const hasOwnCastMessage = (error: mongoose.Error.CastError) => 'messageFormat' in error && Boolean(error.messageFormat)
@@ -16,3 +17,16 @@ export const validationMessage = (error: mongoose.Error.ValidationError) =>
         : fieldError.message
     )
     .join(' ')
+
+/**
+ * Whether every field failed because of its value. A validator that throws
+ * anything but an InvalidInputError, such as a failed query, did not judge the
+ * value, so the error is the server's and not the client's.
+ */
+export const refusesValue = (error: mongoose.Error.ValidationError) =>
+  Object.values(error.errors).every(
+    (fieldError) =>
+      !(fieldError instanceof mongoose.Error.ValidatorError) ||
+      !fieldError.reason ||
+      fieldError.reason instanceof InvalidInputError
+  )

@@ -125,19 +125,29 @@ describe('a public performance holds only public tracks', () => {
       expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
     })
 
-    it('refuses a private track in a public performance through insertMany, and inserts none of the batch', async () => {
+    it('refuses private tracks in a public performance through insertMany, naming every one, and inserts none of the batch', async () => {
       const performance = await createPerformance('Open Air', true)
       const publicTrack = await createTrack('Drone B', true)
-      const privateTrack = await createTrack('Choir A', false)
+      const privateTracks = [await createTrack('Choir A', false), await createTrack('Speech C', false)]
 
-      const error = await refusal(
-        TrackPerformance.insertMany([
-          { track: publicTrack._id, performance: performance._id, sortOrder: 1, startTime: 0 },
-          { track: privateTrack._id, performance: performance._id, sortOrder: 2, startTime: 0 }
-        ])
+      const error = await TrackPerformance.insertMany([
+        { track: publicTrack._id, performance: performance._id, sortOrder: 1, startTime: 0 },
+        ...privateTracks.map((track, index) => ({
+          track: track._id,
+          performance: performance._id,
+          sortOrder: index + 2,
+          startTime: 0
+        }))
+      ]).then(
+        () => undefined,
+        (err: unknown) => err
       )
 
-      expect(error.errors.track.message).toContain('Choir A')
+      expect(error).toBeInstanceOf(Error)
+      const message = error instanceof Error ? error.message : ''
+      expect(message).toContain('Choir A')
+      expect(message).toContain('Speech C')
+      expect(message).not.toContain('Drone B')
       expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
     })
 

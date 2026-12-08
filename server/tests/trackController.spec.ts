@@ -603,7 +603,10 @@ describe('trackController test', () => {
 
     describe('a public performance holds only public tracks', () => {
       const addToPerformance = (trackId: unknown, performanceId: unknown) =>
-        agent.post('/api/add-tracks-to-performance').send({ trackIds: [trackId], performanceId }).expect(201)
+        agent
+          .post('/api/add-tracks-to-performance')
+          .send({ trackIds: [trackId], performanceId })
+          .expect(201)
 
       it('should refuse to make a track private while a public performance holds it, naming who to ask, and store nothing', async () => {
         const track = await createTestTrack('partials')
@@ -611,11 +614,7 @@ describe('trackController test', () => {
         const performance = await SadissPerformance.create({ name: 'Open Air', isPublic: true, creator: bea._id })
         await TrackPerformance.create({ track: track._id, performance: performance._id, sortOrder: 1, startTime: 0 })
 
-        const res = await agent
-          .post(`/api/track/edit/${track._id}`)
-          .field('name', 'renamed')
-          .field('isPublic', false)
-          .expect(400)
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('name', 'renamed').field('isPublic', false).expect(400)
 
         expect(res.body.message).toContain('Open Air (owner Bea)')
         expect(res.body.message).toContain('make it private or remove the track from it')
@@ -652,7 +651,7 @@ describe('trackController test', () => {
         await agent.post(`/api/track/edit/${track._id}`).field('name', 'renamed').field('isPublic', false).expect(200)
       })
 
-      it('should answer a non-boolean isPublic with the field\'s own validation error, not the rule', async () => {
+      it("should answer a non-boolean isPublic with the field's own validation error, not the rule", async () => {
         const track = await createTestTrack('partials')
         await addToPerformance(track._id, await createTestPerformance(true))
 
@@ -662,15 +661,24 @@ describe('trackController test', () => {
         expect((await Track.findById(track._id).lean())!.isPublic).toBe(true)
       })
 
+      it('should answer 500 without internal text when the rule cannot read the database', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+        vi.spyOn(TrackPerformance, 'distinct').mockImplementationOnce(() => {
+          throw new Error('connection to the database was lost')
+        })
+
+        const res = await agent.post(`/api/track/edit/${track._id}`).send({ isPublic: false }).expect(500)
+
+        expect(res.body.message).toBe('An unexpected error occurred.')
+        expect((await Track.findById(track._id).lean())!.isPublic).toBe(true)
+      })
+
       it('should show every reason an edit is refused, the TTS rate and the rule alike', async () => {
         const track = await createTestTrack('partials')
         await addToPerformance(track._id, await createTestPerformance(true))
 
-        const res = await agent
-          .post(`/api/track/edit/${track._id}`)
-          .field('ttsRate', '1.7')
-          .field('isPublic', false)
-          .expect(400)
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('ttsRate', '1.7').field('isPublic', false).expect(400)
 
         expect(res.body.message).toContain('TTS rate must be a number from 0.2 to 1.5.')
         expect(res.body.message).toContain('A public performance can hold only public tracks')
@@ -680,11 +688,7 @@ describe('trackController test', () => {
         const track = await createTestTrack('partials')
         await addToPerformance(track._id, await createTestPerformance(true))
 
-        const res = await agent
-          .post(`/api/track/edit/${track._id}`)
-          .field('name', 'renamed')
-          .field('isPublic', true)
-          .expect(200)
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('name', 'renamed').field('isPublic', true).expect(200)
 
         expect(res.body.name).toBe('renamed')
       })

@@ -1,5 +1,5 @@
-import { Document, Model } from 'mongoose'
-import { SadissPerformanceDocument, TrackDocument, TrackPerformanceDocument, UserDocument } from '../types'
+import { InvalidInputError } from '../errors'
+import { SadissPerformanceDocument, TrackDocument, UserDocument } from '../types'
 
 /*
  * A public performance may hold only public tracks.
@@ -12,6 +12,10 @@ import { SadissPerformanceDocument, TrackDocument, TrackPerformanceDocument, Use
  * Only a change of isPublic, or a new link, is checked. An edit that leaves
  * isPublic as stored passes even where stored data already breaks the rule,
  * so such data does not block edits of other fields.
+ *
+ * A refusal is an InvalidInputError carrying the message for the user. Any
+ * other error, such as a failed query, is not a refusal and must not be
+ * answered as one.
  */
 
 const rule = 'A public performance can hold only public tracks'
@@ -25,17 +29,14 @@ const namesWithOwners = (documents: { name: string; creator: Owner }[]) =>
   documents.map(({ name, creator }) => `${name} (owner ${creator?.username ?? 'unknown'})`).join(', ')
 
 /**
- * The models the rule reads, looked up by name on the validated document's
- * connection. The model modules import this one, so it cannot import them.
+ * The models the rule reads, User included for the owners' names. Loaded when
+ * the rule runs rather than when this module loads: the model modules import
+ * this one, and a program may load one model without the others.
  */
-const modelsFor = (document: Document) => ({
-  Track: document.$model<Model<TrackDocument>>('Track'),
-  SadissPerformance: document.$model<Model<SadissPerformanceDocument>>('SadissPerformance'),
-  TrackPerformance: document.$model<Model<TrackPerformanceDocument>>('TrackPerformance')
-})
+const models = () => import('./index')
 
 const publicPerformancesHolding = async (track: TrackDocument) => {
-  const { SadissPerformance, TrackPerformance } = modelsFor(track)
+  const { SadissPerformance, TrackPerformance } = await models()
   return SadissPerformance.find(
     {
       _id: { $in: await TrackPerformance.distinct('performance', { track: track._id, ...notDeleted }) },
@@ -47,7 +48,7 @@ const publicPerformancesHolding = async (track: TrackDocument) => {
 }
 
 const privateTracksIn = async (performance: SadissPerformanceDocument) => {
-  const { Track, TrackPerformance } = modelsFor(performance)
+  const { Track, TrackPerformance } = await models()
   return Track.find(
     {
       _id: { $in: await TrackPerformance.distinct('track', { performance: performance._id, ...notDeleted }) },
@@ -70,7 +71,7 @@ export async function trackMayTurnPrivate(this: TrackDocument, isPublic: unknown
   }
   const performances = await publicPerformancesHolding(this)
   if (performances.length) {
-    throw new Error(
+    throw new InvalidInputError(
       `${rule}, and this track is in these public performances: ${namesWithOwners(performances)}. ` +
         'To make the track private, the owner of each performance must first make it private or remove the track from it.'
     )
@@ -89,7 +90,7 @@ export async function performanceMayTurnPublic(this: SadissPerformanceDocument, 
   }
   const tracks = await privateTracksIn(this)
   if (tracks.length) {
-    throw new Error(
+    throw new InvalidInputError(
       `${rule}, and this performance holds these private tracks: ${namesWithOwners(tracks)}. ` +
         'To make the performance public, first remove those tracks from it, or have their owners make them public.'
     )
@@ -97,23 +98,56 @@ export async function performanceMayTurnPublic(this: SadissPerformanceDocument, 
   return true
 }
 
+/** The fields of a new link the rule reads, as a document or as the plain object given to insertMany. */
+interface NewLink {
+  track: unknown
+  performance: unknown
+}
+
 /**
- * Validates a new link's track: a public performance may not take a private
- * track. A deleted track or performance is left alone, as in the checks above.
+ * Refuses new links that would put a private track in a public performance,
+ * naming every such track in one message. A deleted track or performance is
+ * left alone, as in the checks above.
  */
-export async function linkKeepsRule(this: TrackPerformanceDocument) {
-  if (!this.isNew) {
-    return true
+const refuseLinksBreakingRule = async (links: NewLink[]) => {
+  const { Track, SadissPerformance } = await models()
+  const publicPerformances = await SadissPerformance.find(
+    { _id: { $in: links.map((link) => link.performance) }, isPublic: true, ...notDeleted },
+    '_id'
+  )
+  const publicPerformanceIds = new Set(publicPerformances.map((performance) => String(performance._id)))
+  const tracksInPublicPerformances = links
+    .filter((link) => publicPerformanceIds.has(String(link.performance)))
+    .map((link) => link.track)
+  if (!tracksInPublicPerformances.length) {
+    return
   }
-  const { Track, SadissPerformance } = modelsFor(this)
-  const [track, performance] = await Promise.all([
-    Track.findOne({ _id: this.track, ...notDeleted }, 'name isPublic'),
-    SadissPerformance.findOne({ _id: this.performance, ...notDeleted }, 'isPublic')
-  ])
-  if (track && performance?.isPublic && !track.isPublic) {
-    throw new Error(
-      `${rule}, and the track ${track.name} is private. Make the track public first, or add it to a private performance.`
+  const privateTracks = await Track.find(
+    { _id: { $in: tracksInPublicPerformances }, isPublic: { $ne: true }, ...notDeleted },
+    'name'
+  )
+  if (privateTracks.length) {
+    const names = privateTracks.map((track) => track.name).join(', ')
+    throw new InvalidInputError(
+      `${rule}, and ${privateTracks.length === 1 ? 'this track is' : 'these tracks are'} private: ${names}. ` +
+        'Make them public first, or add them to a private performance.'
     )
   }
+}
+
+/** Validates a new link's track. */
+export async function linkKeepsRule(this: NewLink & { isNew: boolean }) {
+  if (this.isNew) {
+    await refuseLinksBreakingRule([this])
+  }
   return true
+}
+
+/**
+ * Checks every link of an insertMany before any is inserted, so one message
+ * names every private track. Mongoose passes its next callback first; the
+ * returned promise ends the hook instead.
+ */
+export async function linksKeepRule(_next: unknown, links: NewLink[]) {
+  await refuseLinksBreakingRule(links)
 }

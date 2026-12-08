@@ -1,6 +1,6 @@
 import { Schema, model } from 'mongoose'
 import { TrackPerformanceDocument } from '../types'
-import { linkKeepsRule } from './publicPerformanceRule'
+import { linkKeepsRule, linksKeepRule } from './publicPerformanceRule'
 
 export const trackPerformanceSchema = new Schema<TrackPerformanceDocument>({
   track: {
@@ -17,5 +17,6 @@ export const trackPerformanceSchema = new Schema<TrackPerformanceDocument>({
   deletedBy: { type: Schema.Types.ObjectId, ref: 'User' }
 })
 trackPerformanceSchema.set('timestamps', true)
+trackPerformanceSchema.pre('insertMany', linksKeepRule)
 
 export const TrackPerformance = model<TrackPerformanceDocument>('TrackPerformance', trackPerformanceSchema)

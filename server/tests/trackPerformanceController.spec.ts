@@ -105,6 +105,42 @@ describe('trackPerformanceController test', () => {
       expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
     })
 
+    it('should name every private track when several are added to a public performance, and add none', async () => {
+      const performanceId = await createTestPerformance(true)
+      const trackIds = []
+      for (const [name, isPublic] of [
+        ['Choir A', false],
+        ['Drone B', true],
+        ['Speech C', false]
+      ] as const) {
+        trackIds.push((await Track.create({ name, isPublic, creator: mockUser.id, mode: 'choir', waveform: 'sine' }))._id)
+      }
+
+      const res = await agent.post('/api/add-tracks-to-performance').send({ trackIds, performanceId }).expect(400)
+
+      expect(res.body.message).toContain('Choir A')
+      expect(res.body.message).toContain('Speech C')
+      expect(res.body.message).not.toContain('Drone B')
+      expect(await TrackPerformance.countDocuments({ performance: performanceId })).toBe(0)
+    })
+
+    it('should answer 500 without internal text when the rule cannot read the database', async () => {
+      const performanceId = await createTestPerformance(true)
+      const { _id: trackId } = await createTestTrack()
+      const lostConnection = () => {
+        throw new Error('connection to the database was lost')
+      }
+      vi.spyOn(Track, 'find').mockImplementation(lostConnection)
+      vi.spyOn(Track, 'findOne').mockImplementation(lostConnection)
+
+      const res = await agent.post('/api/add-tracks-to-performance').send({ trackIds: [trackId], performanceId })
+      vi.restoreAllMocks()
+
+      expect(res.status).toBe(500)
+      expect(res.body.message).toBe('An unexpected error occurred.')
+      expect(await TrackPerformance.countDocuments({ performance: performanceId })).toBe(0)
+    })
+
     it.each([true, false])('should add the same track twice (performance public: %s)', async (isPublic) => {
       const { _id: trackId } = await createTestTrack()
       const performanceId = await createTestPerformance(isPublic)
