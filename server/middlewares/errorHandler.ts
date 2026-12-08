@@ -1,9 +1,11 @@
 import { Request, Response, NextFunction } from 'express'
-import { InvalidInputError, NotFoundError, ProcessingError } from '../errors'
+import { ForbiddenError, InvalidInputError, NotFoundError, ProcessingError } from '../errors'
 
 export const errorHandler = (error: any, req: Request, res: Response, next: NextFunction) => {
   if (error instanceof InvalidInputError) {
     return res.status(400).json({ message: error.message })
+  } else if (error instanceof ForbiddenError) {
+    return res.status(403).json({ message: error.message })
   } else if (error instanceof NotFoundError) {
     return res.status(404).json({ message: error.message })
   } else if (error instanceof ProcessingError) {
