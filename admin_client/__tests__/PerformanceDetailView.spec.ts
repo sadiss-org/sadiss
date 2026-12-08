@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import i18n from "../src/i18n.config"
 import PerformanceDetailView from "../src/views/PerformanceDetailView.vue"
 import ModalSetStartTime from "../src/components/modals/ModalSetStartTime.vue"
-import { getPerformanceWithTracks, loadTrackForPlayback } from "../src/api"
+import { deleteTrackFromPerformance, getPerformanceWithTracks, loadTrackForPlayback } from "../src/api"
+import { serverAnswer } from "./serverRefusal"
 import { FakeWebSocket } from "./fakeWebSocket"
 
 vi.mock("../src/api", () => ({
@@ -74,5 +75,51 @@ describe("PerformanceDetailView: start time display", () => {
     expect(wrapper.text()).toContain("00.42")
     // The list must update from the emitted value alone, not another round trip.
     expect(vi.mocked(getPerformanceWithTracks)).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("PerformanceDetailView: removing a track from the performance", () => {
+  const twoTracks = () => [
+    { ...buildTrack(), _id: "track-1", name: "First Track", trackPerformanceId: "tp-1" },
+    { ...buildTrack(), _id: "track-2", name: "Second Track", trackPerformanceId: "tp-2" },
+  ]
+
+  beforeEach(() => {
+    vi.mocked(getPerformanceWithTracks).mockResolvedValue({
+      _id: "performance-1",
+      name: "Test Performance",
+      creator: { _id: "user-1", username: "tester" },
+      isPublic: true,
+      tracks: twoTracks(),
+      trackCount: 2,
+    } as any)
+    vi.stubGlobal("confirm", () => true)
+  })
+
+  it("removes the track whose button was pressed", async () => {
+    vi.mocked(deleteTrackFromPerformance).mockResolvedValue(undefined as any)
+    const wrapper = await mountView()
+
+    await wrapper.findAll(".list-entry .button-secondary")[0].trigger("click")
+    await flushPromises()
+
+    expect(vi.mocked(deleteTrackFromPerformance)).toHaveBeenCalledWith("tp-1")
+    expect(wrapper.text()).not.toContain("First Track")
+    expect(wrapper.text()).toContain("Second Track")
+  })
+
+  it("tells the user why the server refused and keeps the track", async () => {
+    const refusal = "A performance is playing this track. Try again once it has stopped."
+    vi.mocked(deleteTrackFromPerformance).mockRejectedValue(serverAnswer(409, { message: refusal }))
+    const alert = vi.fn()
+    vi.stubGlobal("alert", alert)
+    const wrapper = await mountView()
+
+    await wrapper.findAll(".list-entry .button-secondary")[0].trigger("click")
+    await flushPromises()
+
+    expect(alert).toHaveBeenCalledWith(refusal)
+    expect(wrapper.text()).toContain("First Track")
+    expect(wrapper.text()).toContain("Second Track")
   })
 })

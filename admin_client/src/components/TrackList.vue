@@ -8,6 +8,7 @@ import IconInfo from "../assets/info.svg"
 import IconWaveform from "../assets/waveform.svg"
 import IconTtsRate from "../assets/tts_rate.svg"
 import { deleteTrack, downloadTrack } from "../api"
+import { messageForUser } from "../api/serverError"
 import { useI18n } from "vue-i18n"
 import { useUserStore } from "../stores/useUserStore"
 import { useTrackStore } from "../stores/useTrackStore"
@@ -39,6 +40,7 @@ const handleDeleteTrack = async (trackId: string) => {
     trackStore.tracks = trackStore.tracks.filter(track => track._id !== trackId)
   } catch (error) {
     console.error(error)
+    alert(messageForUser(error))
   }
 }
 

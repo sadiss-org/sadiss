@@ -12,6 +12,7 @@ import {
   loadTrackForPlayback,
   updateTrackPerformanceOrder,
 } from "../api"
+import { messageForUser } from "../api/serverError"
 import ConnectedClientsList from "../components/ConnectedClientsList.vue"
 import PlayerControls from "../components/PlayerControls.vue"
 import { formatTime } from "../utils/formatTime"
@@ -114,9 +115,18 @@ const handleDeleteTrackFromPerformance = async (trackPerformanceId: string) => {
 
   try {
     await deleteTrackFromPerformance(trackPerformanceId)
-    tracks.value?.splice(selectedTrackIndex.value, 1)
+    // The removed track is the one whose button was pressed, which need not be the selected one.
+    const selectedTrack = tracks.value?.[selectedTrackIndex.value]
+    tracks.value =
+      tracks.value?.filter(
+        track => track.trackPerformanceId !== trackPerformanceId
+      ) ?? null
+    selectedTrackIndex.value = selectedTrack
+      ? (tracks.value?.indexOf(selectedTrack) ?? -1)
+      : -1
   } catch (error) {
     console.error(error)
+    alert(messageForUser(error))
   }
 }
 
