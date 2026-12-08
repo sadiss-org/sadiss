@@ -303,11 +303,24 @@ describe('trackController test', () => {
 
     const oneNote = () => markedMidi([{ tick: 0, length: 960, pitch: 60 }])
 
+    /**
+     * An upload's contents, or nothing if it is gone: test files running alongside
+     * share the uploads folder and remove their own uploads between listing and reading.
+     */
+    const uploadContents = (name: string) => {
+      try {
+        return fs.readFileSync(path.join(uploadsDir(), name))
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+          return Buffer.alloc(0)
+        }
+        throw error
+      }
+    }
+
     /** Uploads still in the uploads folder that carry one of these markers. */
     const leftoverUploads = (...markers: string[]) =>
-      fs
-        .readdirSync(uploadsDir())
-        .filter((name) => markers.some((marker) => fs.readFileSync(path.join(uploadsDir(), name)).includes(marker)))
+      fs.readdirSync(uploadsDir()).filter((name) => markers.some((marker) => uploadContents(name).includes(marker)))
 
     const create = (mode = 'choir') =>
       agent.post('/api/track/create').field('name', 'test track').field('mode', mode).field('waveform', 'sine')
