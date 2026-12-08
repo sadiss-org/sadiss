@@ -12,6 +12,7 @@ import { useI18n } from "vue-i18n"
 import { useUserStore } from "../stores/useUserStore"
 import { useTrackStore } from "../stores/useTrackStore"
 import { onMounted } from "vue"
+import { isTrackOwner } from "../utils/trackAccess"
 
 const { t } = useI18n()
 
@@ -23,9 +24,6 @@ const props = defineProps<{
 const trackStore = useTrackStore()
 
 const userStore = useUserStore()
-const loggedInUserIsOwnerOfTrack = (ownerId: string) => {
-  return userStore.loggedInUserId === ownerId
-}
 
 const handleDeleteTrack = async (trackId: string) => {
   if (!trackStore.tracks) return
@@ -129,7 +127,7 @@ onMounted(async () => {
               <IconInfo />
             </RouterLink>
             <RouterLink
-              v-if="noOptions && loggedInUserIsOwnerOfTrack(track.creator._id)"
+              v-if="noOptions && isTrackOwner(track, userStore.loggedInUserId)"
               :to="{ name: 'EditTrack', params: { trackId: track._id } }"
               :title="t('edit_track')">
               <IconEdit />
@@ -141,7 +139,7 @@ onMounted(async () => {
               <IconDownload />
             </button>
             <button
-              v-if="noOptions && loggedInUserIsOwnerOfTrack(track.creator._id)"
+              v-if="noOptions && isTrackOwner(track, userStore.loggedInUserId)"
               @click="handleDeleteTrack(track._id)"
               :title="t('delete_track')">
               <IconTrash />

@@ -15,6 +15,7 @@ import ViewTrackView from "./views/ViewTrackView.vue"
 import EditTrackView from "./views/EditTrackView.vue"
 import { useTrackStore } from "./stores/useTrackStore"
 import EditPerformanceView from "./views/EditPerformanceView.vue"
+import { editTrackRedirect } from "./utils/trackAccess"
 const routes = [
   {
     path: "/",
@@ -136,6 +137,18 @@ router.beforeEach(async (to, _from, next) => {
     } else if (to.name === "ViewTrack" || to.name === "EditTrack") {
       const trackStore = useTrackStore()
       await trackStore.loadTracks()
+      if (to.name === "EditTrack") {
+        const trackId = to.params.trackId
+        const track =
+          typeof trackId === "string"
+            ? trackStore.getTrackById(trackId)
+            : undefined
+        const redirect = editTrackRedirect(track, userStore.loggedInUserId)
+        if (redirect) {
+          next(redirect)
+          return
+        }
+      }
       next()
     } else {
       next()
