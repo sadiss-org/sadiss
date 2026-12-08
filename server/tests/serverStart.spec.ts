@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 /**
  * Loads the server module a second time in this test file. Its models are already registered, and
  * mongoose refuses to register a model again under the same name, so overwriting is allowed while
- * the module loads; afterwards the first load's models are put back for the rest of the file.
+ * the module loads. Afterwards each model is registered again from the first load's schema: the
+ * rest of the file gets the same schemas, as new model objects, so compare models by name, not
+ * by identity.
  */
 const loadServerAgain = async () => {
   const models = Object.values(mongoose.models)
