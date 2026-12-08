@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue"
-import type { Track } from "../types"
+import type { PerformanceTrack } from "../types"
 import { loadTrackForPlayback, startTrack, stopTrack } from "../api"
 import { formatTime } from "../utils/formatTime"
 import PlayIcon from "../assets/play.svg"
@@ -17,8 +17,8 @@ import {
 
 const props = defineProps<{
   performanceId: string
-  selectedTrack: Track
-  nextTrack?: Track
+  selectedTrack: PerformanceTrack
+  nextTrack?: PerformanceTrack
   trackLoaded: boolean
   selectedTrackLengthInChunks: number
 }>()
