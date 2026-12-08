@@ -3,7 +3,7 @@ import HeadlineWithCancelButton from "../components/HeadlineWithCancelButton.vue
 import FileUploadInput from "../components/FileUploadInput.vue"
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef } from "vue"
 import { midiFilesInVoiceOrder } from "@server/types/UploadPartName"
-import { StoreTrack } from "../types"
+import { StoreTrack, Track } from "../types"
 import { useI18n } from "vue-i18n"
 import { useTrackStore } from "../stores/useTrackStore"
 import { isOwnedByMe } from "../utils/ownership"
@@ -202,20 +202,30 @@ const showsVoiceInputs = computed(
     (props.mode === "view" && ttsFileNames.value.length > 0)
 )
 
+/**
+ * The form's fields for a stored track. It returns a whole TrackFormData, so a field added there must
+ * be filled here; otherwise editing would save the field's create-mode default over the stored value.
+ * The files are not editable, so they start empty.
+ */
+const formFromTrack = (stored: Track): TrackFormData => ({
+  name: stored.name,
+  partialFile: null,
+  midiFiles: {},
+  mode: stored.mode,
+  ttsFiles: {},
+  notes: stored.notes ?? "",
+  waveform: stored.waveform,
+  ttsRate: stored.ttsRate || 1,
+  isPublic: stored.isPublic,
+})
+
 onMounted(() => {
   if (!trackId.value) {
     return
   }
 
   if (track.value) {
-    formData.name = track.value.name
-    formData.mode = track.value.mode
-    formData.notes = track.value.notes ?? ""
-    formData.waveform = track.value.waveform
-
-    if (track.value.ttsRate) {
-      formData.ttsRate = track.value.ttsRate
-    }
+    Object.assign(formData, formFromTrack(track.value))
   }
 })
 </script>
