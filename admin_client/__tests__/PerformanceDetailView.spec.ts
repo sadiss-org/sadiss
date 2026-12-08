@@ -213,6 +213,96 @@ describe("PerformanceDetailView: removing a track from the performance", () => {
   })
 })
 
+describe("PerformanceDetailView: removing the track the server is playing", () => {
+  const secondTrack = {
+    ...buildTrack(),
+    _id: "track-2",
+    name: "Second Track",
+    trackPerformanceId: "tp-2",
+    sortOrder: 2,
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useUserStore().loggedInUserId = "user-1"
+    vi.mocked(getPerformanceWithTracks).mockResolvedValue({
+      _id: "performance-1",
+      name: "Test Performance",
+      creator: { _id: "user-1", username: "tester" },
+      tracks: [buildTrack(), secondTrack],
+    })
+    vi.mocked(deleteTrackFromPerformance).mockResolvedValue()
+    vi.stubGlobal("confirm", () => true)
+  })
+
+  // The server's word on what plays, as every admin page hears it, whether or
+  // not this page started the playback or has the track selected.
+  const serverReports = async (playback: object) => {
+    const adminInfo = {
+      activePerformancesCount: 1,
+      connectedClientsCount: 0,
+      serverProtocolVersion: 1,
+      playback,
+    }
+    for (const socket of FakeWebSocket.opened.filter(open => !open.closed)) {
+      socket.receive(JSON.stringify({ message: "adminInfo", adminInfo }))
+    }
+    await flushPromises()
+  }
+
+  const playingFirstTrack = {
+    playing: true,
+    trackId: "track-1",
+    chunkIndex: 3,
+    totalChunks: 120,
+    loop: true,
+  }
+
+  const removeButtons = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+    wrapper.findAll(".list-entry .button-secondary")
+
+  it("cannot remove the playing track, and says to stop playback first", async () => {
+    const wrapper = await mountView()
+    await serverReports(playingFirstTrack)
+
+    const playingButton = removeButtons(wrapper)[0]
+    expect(playingButton.attributes("disabled")).toBeDefined()
+    expect(playingButton.attributes("title")).toBe(
+      i18n.global.t("stop_playback_before_removing")
+    )
+
+    await playingButton.trigger("click")
+    await flushPromises()
+
+    expect(vi.mocked(deleteTrackFromPerformance)).not.toHaveBeenCalled()
+    expect(wrapper.findAll(".list-entry")).toHaveLength(2)
+  })
+
+  it("can remove another track while one plays", async () => {
+    const wrapper = await mountView()
+    await serverReports(playingFirstTrack)
+
+    expect(removeButtons(wrapper)[1].attributes("disabled")).toBeUndefined()
+    await removeButtons(wrapper)[1].trigger("click")
+    await flushPromises()
+
+    expect(vi.mocked(deleteTrackFromPerformance)).toHaveBeenCalledWith("tp-2")
+  })
+
+  it("can remove the track again once playback stops", async () => {
+    const wrapper = await mountView()
+    await serverReports(playingFirstTrack)
+    await serverReports({ playing: false })
+
+    expect(removeButtons(wrapper)[0].attributes("disabled")).toBeUndefined()
+    await removeButtons(wrapper)[0].trigger("click")
+    await flushPromises()
+
+    expect(vi.mocked(deleteTrackFromPerformance)).toHaveBeenCalledWith("tp-1")
+  })
+})
+
 describe("PerformanceDetailView: start time editor after a failed load", () => {
   beforeEach(() => {
     vi.clearAllMocks()

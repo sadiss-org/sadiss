@@ -158,6 +158,12 @@ const maxVoiceCount = computed(() => {
   )
 })
 
+/** The track the server says this performance is playing, if any. */
+const playingTrackId = computed(() => {
+  const playback = info.value?.playback
+  return playback?.playing ? playback.trackId : undefined
+})
+
 const clientsConnectedToPerformanceByChoirId = computed(() =>
   voiceCounts(
     info.value?.clientsConnectedToPerformanceByChoirId ?? {},
@@ -295,10 +301,20 @@ onMounted(async () => {
             </div>
           </div>
 
-          <!-- Delete track from performance -->
+          <!--
+            Delete track from performance. The track the server is playing
+            cannot go: removing it would take the stop button with it while
+            the devices keep playing.
+          -->
           <div v-if="isMine" class="flex justify-end flex-1">
             <button
-              class="button-secondary"
+              class="button-secondary disabled:opacity-40 disabled:cursor-not-allowed"
+              :disabled="track._id === playingTrackId"
+              :title="
+                track._id === playingTrackId
+                  ? t('stop_playback_before_removing')
+                  : undefined
+              "
               @click.stop="
                 handleDeleteTrackFromPerformance(track.trackPerformanceId)
               ">
