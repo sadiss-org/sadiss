@@ -16,13 +16,6 @@ export async function getTracks() {
   return response.data.tracks
 }
 
-export async function getTrack(trackId: string) {
-  const response = await apiClient.get<{ track: Track }>(
-    `/api/track/${trackId}`
-  )
-  return response.data.track
-}
-
 /** A file's name without its extension; a name without a dot is kept whole. */
 const withoutExtension = (fileName: string) => {
   const extensionAt = fileName.lastIndexOf(".")
