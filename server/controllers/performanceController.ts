@@ -74,7 +74,7 @@ export const getPerformance = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid performance ID' })
     }
 
-    let performance = await SadissPerformance.findById(req.params.id)
+    const performance = await SadissPerformance.findOne({ _id: req.params.id, ...visibleTo(req.user!._id) })
 
     if (!performance) {
       return res.status(404).json({ error: 'Performance not found' })

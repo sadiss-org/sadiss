@@ -1,10 +1,13 @@
 import { Request, Response } from 'express'
-import { SadissPerformance } from '../models/sadissPerformance'
+import { SadissPerformance, visibleTo } from '../models/sadissPerformance'
 import { TrackPerformance } from '../models/trackPerformance'
 
 export const getPerformanceWithTracks = async (req: Request, res: Response) => {
   try {
-    const performance = await SadissPerformance.findById(req.params.id, 'name creator tracks')
+    const performance = await SadissPerformance.findOne(
+      { _id: req.params.id, ...visibleTo(req.user!._id) },
+      'name creator tracks'
+    )
       .populate('creator', 'username -_id')
       .lean()
 

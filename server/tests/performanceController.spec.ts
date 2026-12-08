@@ -53,6 +53,36 @@ describe('performanceController test', () => {
     })
   })
 
+  describe('GET /api/performance/:id', () => {
+    const someoneElsesPerformance = (isPublic: boolean) =>
+      SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic })
+
+    it('answers for a private performance of ones own', async () => {
+      const performanceId = await createTestPerformance(false)
+
+      const res = await agent.get(`/api/performance/${performanceId}`).expect(200)
+
+      expect(res.body.performance.name).toBe('test performance')
+    })
+
+    it("answers for someone else's public performance", async () => {
+      const { _id } = await someoneElsesPerformance(true)
+
+      const res = await agent.get(`/api/performance/${_id}`).expect(200)
+
+      expect(res.body.performance.name).toBe('not mine')
+    })
+
+    it("answers 404 for someone else's private performance, as if it did not exist", async () => {
+      const { _id } = await someoneElsesPerformance(false)
+
+      const res = await agent.get(`/api/performance/${_id}`)
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ error: 'Performance not found' })
+    })
+  })
+
   describe('POST /api/performance/create', () => {
     it('should return a 400 error if invalid data is provided', async () => {
       const res = await agent.post('/api/performance/create').send({})

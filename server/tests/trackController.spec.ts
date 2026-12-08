@@ -11,6 +11,10 @@ import { agent } from './setupTests'
 import { mockUser } from './setupTests'
 
 describe('trackController test', () => {
+  /** A track another account created, with no files: enough to be found or refused. */
+  const someoneElsesTrack = (isPublic: boolean) =>
+    Track.create({ name: 'not mine', mode: 'choir', waveform: 'sine', creator: generateMockId(), isPublic })
+
   describe('GET /api/tracks', () => {
     it('should get all tracks from DB where deleted !== true', async () => {
       await createTestTrack()
@@ -65,6 +69,23 @@ describe('trackController test', () => {
       expect(resGet.body[0].waveform).toBe(testTrack.waveform)
       expect(resGet.body[0].partialFile.origName).toBe('testPartialFile.txt')
       expect(resGet.body[0].partialFile.fileName).toBeTruthy()
+    })
+
+    it("answers for someone else's public track", async () => {
+      const track = await someoneElsesTrack(true)
+
+      const res = await agent.get(`/api/track/${track._id}`).expect(200)
+
+      expect(res.body[0].name).toBe('not mine')
+    })
+
+    it("answers 404 for someone else's private track, as if it did not exist", async () => {
+      const track = await someoneElsesTrack(false)
+
+      const res = await agent.get(`/api/track/${track._id}`)
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ error: 'Track not found' })
     })
   })
 
@@ -735,6 +756,15 @@ describe('trackController test', () => {
     it('should return 404 if track not found', async () => {
       const nonExistantTrackId = generateMockId()
       await agent.get(`/api/track/download/${nonExistantTrackId}`).expect(404)
+    })
+
+    it("should return 404 for someone else's private track, as if it did not exist", async () => {
+      const track = await someoneElsesTrack(false)
+
+      const res = await agent.get(`/api/track/download/${track._id}`)
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'Track not found.' })
     })
 
     it('should return 200 and zip file if track found', async () => {

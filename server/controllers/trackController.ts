@@ -7,7 +7,7 @@ import { chunk } from '../tools'
 import { convertSrtToJson } from '../tools/convertSrtToJson'
 import mongoose, { isValidObjectId, Types } from 'mongoose'
 import { TtsJson } from '../types'
-import { trackSchema } from '../models/track'
+import { trackSchema, trackVisibleTo } from '../models/track'
 import { TrackPerformance } from '../models'
 import { createSession, startSession, stopSession } from '../services/playbackService'
 import path from 'path'
@@ -131,7 +131,7 @@ export const getTracks = async (req: Request, res: Response) => {
 export const getTrack = async (req: Request, res: Response) => {
   try {
     const track = await Track.find(
-      { _id: req.params.id, deleted: { $ne: true } },
+      { _id: req.params.id, ...trackVisibleTo(req.user!._id) },
       '_id name notes mode waveform ttsRate partialFile ttsFiles'
     )
 
@@ -443,11 +443,7 @@ export const downloadTrack = async (req: Request, res: Response, next: NextFunct
       return
     }
 
-    const trackDataForDownload = await getTrackDataForDownload(new Types.ObjectId(req.params.trackId))
-
-    if (req.user!._id.toString() !== trackDataForDownload.creator.toString() && !trackDataForDownload.isPublic) {
-      throw new ForbiddenError('Forbidden.')
-    }
+    const trackDataForDownload = await getTrackDataForDownload(new Types.ObjectId(req.params.trackId), req.user!._id)
 
     const zipFilePath = await createTrackZip(trackDataForDownload)
 

@@ -1,6 +1,7 @@
 import { Types } from 'mongoose'
 import { NotFoundError } from '../errors/NotFoundError'
 import { Track } from '../models'
+import { trackVisibleTo } from '../models/track'
 import { readAndParseChunkFile } from './fileService'
 import { ProcessingError } from '../errors/ProcessingError'
 import { getFrames } from './playbackService'
@@ -17,7 +18,7 @@ import { trackPerformanceRepository } from '../repositories/TrackPerformanceRepo
 
 export async function getTracksByCreatorId(creatorId: Types.ObjectId) {
   return await Track.find(
-    { $or: [{ isPublic: true }, { creator: creatorId }], deleted: { $ne: true } },
+    trackVisibleTo(creatorId),
     '_id name notes mode waveform ttsRate creator isPublic partialFile ttsFiles trackLengthInChunks'
   )
     .populate('creator', 'username') // Populate the 'creator' field with 'username'
@@ -45,9 +46,10 @@ export async function loadTrackForPlayback(trackId: Types.ObjectId, performanceI
   return { trackLengthInChunks: frames.length }
 }
 
-export async function getTrackDataForDownload(trackId: Types.ObjectId) {
+/** A track's data for its download zip, if the account may see the track. */
+export async function getTrackDataForDownload(trackId: Types.ObjectId, userId: Types.ObjectId) {
   const track = await Track.findOne(
-    { _id: trackId },
+    { _id: trackId, ...trackVisibleTo(userId) },
     '-_id name mode notes ttsInstructions ttsLangs waveform ttsRate ttsFiles partialFile isPublic creator'
   )
 

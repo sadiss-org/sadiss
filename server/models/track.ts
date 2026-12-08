@@ -1,4 +1,4 @@
-import { Schema, model } from 'mongoose'
+import { Schema, Types, model } from 'mongoose'
 import { TrackDocument, TTSFileObject } from '../types'
 
 export const trackSchema = new Schema<TrackDocument>({
@@ -27,5 +27,11 @@ export const trackSchema = new Schema<TrackDocument>({
   deletedBy: { type: Schema.Types.ObjectId, ref: 'User' }
 })
 trackSchema.set('timestamps', true)
+
+/** The tracks an account may see: its own and every public one, unless deleted. */
+export const trackVisibleTo = (userId: Types.ObjectId | string) => ({
+  $or: [{ isPublic: true }, { creator: userId }],
+  deleted: { $ne: true }
+})
 
 export const Track = model<TrackDocument>('Track', trackSchema)

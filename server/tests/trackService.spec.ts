@@ -8,7 +8,7 @@ describe('trackService', () => {
   it('should return a track with the correct fields for download', async () => {
     const track = await createTestTrack()
 
-    const result = await getTrackDataForDownload(track._id)
+    const result = await getTrackDataForDownload(track._id, new Types.ObjectId(track.creator))
 
     expect(result.toObject()).toMatchObject({
       name: track.name,

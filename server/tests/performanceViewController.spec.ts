@@ -1,5 +1,5 @@
 import { SadissPerformance } from '../models'
-import { generateMockId, createTestTrackPerformance } from './testUtils'
+import { generateMockId, createTestPerformance, createTestTrackPerformance } from './testUtils'
 import { agent } from './setupTests'
 import { describe, it, expect, vi } from 'vitest'
 import { mockUser } from './setupTests'
@@ -83,7 +83,7 @@ describe('getPerformanceWithTracks', () => {
   })
 
   it('should return error response if fetching performance fails', async () => {
-    SadissPerformance.findById = vi.fn().mockImplementationOnce(() => {
+    const findOne = vi.spyOn(SadissPerformance, 'findOne').mockImplementationOnce(() => {
       throw new Error('Server error')
     })
 
@@ -91,6 +91,36 @@ describe('getPerformanceWithTracks', () => {
 
     const res = await agent.get(`/api/performance/${mockId}`).expect(500)
     expect(res.body).toEqual({ Error: 'Failed fetching performance.' })
-    expect(SadissPerformance.findById).toHaveBeenCalledWith(mockId.toString())
+    expect(findOne).toHaveBeenCalledWith(expect.objectContaining({ _id: mockId.toString() }))
+  })
+
+  describe('whose performance it is', () => {
+    const someoneElsesPerformance = (isPublic: boolean) =>
+      SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic })
+
+    it('answers for a private performance of ones own', async () => {
+      const performanceId = await createTestPerformance(false)
+
+      const res = await agent.get(`/api/performance/${performanceId}/with-tracks`).expect(200)
+
+      expect(res.body.performance.name).toBe('test performance')
+    })
+
+    it("answers for someone else's public performance", async () => {
+      const { _id } = await someoneElsesPerformance(true)
+
+      const res = await agent.get(`/api/performance/${_id}/with-tracks`).expect(200)
+
+      expect(res.body.performance.name).toBe('not mine')
+    })
+
+    it("answers 404 for someone else's private performance, as if it did not exist", async () => {
+      const { _id } = await someoneElsesPerformance(false)
+
+      const res = await agent.get(`/api/performance/${_id}/with-tracks`)
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ error: 'Performance not found' })
+    })
   })
 })
