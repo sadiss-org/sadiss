@@ -1,5 +1,5 @@
 import { Response, Request } from 'express'
-import { isValidObjectId } from 'mongoose'
+import { objectIdFrom } from '../lib/objectId'
 import { SadissPerformance, mayChange, visibleTo } from '../models/sadissPerformance'
 import { User } from '../models/user'
 import { TrackPerformance } from '../models'
@@ -70,7 +70,7 @@ export const getOwnPerformances = async (req: Request, res: Response) => {
 
 export const getPerformance = async (req: Request, res: Response) => {
   try {
-    if (!isValidObjectId(req.params.id)) {
+    if (!objectIdFrom(req.params.id)) {
       return res.status(400).json({ error: 'Invalid performance ID' })
     }
 
@@ -119,7 +119,7 @@ export const createPerformance = async (req: Request, res: Response) => {
 
 export const deletePerformance = async (req: Request, res: Response) => {
   try {
-    if (!isValidObjectId(req.params.id)) {
+    if (!objectIdFrom(req.params.id)) {
       return res.status(400).json({ error: 'Invalid performance ID' })
     }
 
@@ -156,7 +156,7 @@ export const deletePerformance = async (req: Request, res: Response) => {
 
 export const editPerformance = async (req: Request, res: Response) => {
   try {
-    if (!isValidObjectId(req.params.id)) {
+    if (!objectIdFrom(req.params.id)) {
       return res.status(400).json({ error: 'Invalid performance ID' })
     }
 

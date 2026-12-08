@@ -5,7 +5,8 @@ import { Multer } from 'multer' // Don't remove this line
 type File = Express.Multer.File
 import { chunk } from '../tools'
 import { convertSrtToJson } from '../tools/convertSrtToJson'
-import mongoose, { isValidObjectId, Types } from 'mongoose'
+import mongoose, { Types } from 'mongoose'
+import { objectIdFrom } from '../lib/objectId'
 import { TtsJson } from '../types'
 import { trackSchema, trackVisibleTo } from '../models/track'
 import { TrackPerformance } from '../models'
@@ -39,11 +40,11 @@ export const handleLoadTrackForPlayback = async (req: Request, res: Response, ne
   const { trackId, performanceId } = req.body
 
   try {
-    if (!isValidObjectId(trackId)) {
+    if (!objectIdFrom(trackId)) {
       throw new InvalidInputError('Invalid trackId provided.')
     }
 
-    if (!isValidObjectId(performanceId)) {
+    if (!objectIdFrom(performanceId)) {
       throw new InvalidInputError('Invalid performanceId provided.')
     }
 
@@ -64,11 +65,11 @@ export const startTrack = async (req: Request, res: Response, next: NextFunction
   const startTime = Date.now() / 1000
 
   try {
-    if (!isValidObjectId(trackId)) {
+    if (!objectIdFrom(trackId)) {
       throw new InvalidInputError('Invalid trackId provided.')
     }
 
-    if (!isValidObjectId(performanceId)) {
+    if (!objectIdFrom(performanceId)) {
       throw new InvalidInputError('Invalid performanceId provided.')
     }
 
@@ -322,7 +323,7 @@ const deleteUploads = (files: { path: string }[]) => {
 
 export const editTrack = async (req: Request, res: Response) => {
   try {
-    if (!isValidObjectId(req.params.id)) {
+    if (!objectIdFrom(req.params.id)) {
       res.status(400).send({ error: 'Invalid track id.' })
       return
     }
@@ -438,7 +439,7 @@ const writeFramesFile = (midiVoices: MidiVoiceUpload[], framesPath: string) => {
 
 export const downloadTrack = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!isValidObjectId(req.params.trackId)) {
+    if (!objectIdFrom(req.params.trackId)) {
       res.status(400).send({ error: 'Invalid track id.' })
       return
     }

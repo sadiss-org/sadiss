@@ -330,6 +330,34 @@ describe('trackPerformanceController test', () => {
       expect(await TrackPerformance.countDocuments({ performance: performanceId })).toBe(0)
     })
   })
+
+  // A number passes mongoose's isValidObjectId but cannot be cast to an ObjectId.
+  describe('an id that is not a 24-character hex string', () => {
+    it('is refused as a performanceId with 400', async () => {
+      const { _id: trackId } = await createTestTrack()
+      await agent
+        .post('/api/add-tracks-to-performance')
+        .send({ trackIds: [trackId], performanceId: 123 })
+        .expect(400)
+    })
+
+    it('is refused as a trackId with 400', async () => {
+      const performanceId = await createTestPerformance()
+      await agent
+        .post('/api/add-tracks-to-performance')
+        .send({ trackIds: [123], performanceId })
+        .expect(400)
+    })
+
+    it('is refused as a trackPerformanceId with 400', async () => {
+      await agent.post('/api/track-performance/set-start-time').send({ trackPerformanceId: 123, startTime: 0 }).expect(400)
+      await agent.post('/api/track-performance/delete').send({ trackPerformanceId: 123 }).expect(400)
+      await agent
+        .post('/api/track-performance/update-order')
+        .send({ trackPerformances: [{ trackPerformanceId: 123, sortOrder: 1 }] })
+        .expect(400)
+    })
+  })
 })
 
 export {}

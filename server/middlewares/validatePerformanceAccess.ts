@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from 'express'
 import { SadissPerformance, mayChange } from '../models/sadissPerformance'
 import { TrackPerformance } from '../models/trackPerformance'
-import { Types, isValidObjectId } from 'mongoose'
+import { Types } from 'mongoose'
+import { objectIdFrom } from '../lib/objectId'
 
 /**
  * The performances a request would change, read from its body. Empty-handed
@@ -48,7 +49,7 @@ const allowWhenCallerMayChange =
  * and a request that names only those changes nothing.
  */
 const performancesOf = async (trackPerformanceIds: unknown[]) => {
-  if (!trackPerformanceIds.every((id) => isValidObjectId(id))) {
+  if (!trackPerformanceIds.every((id) => objectIdFrom(id))) {
     return undefined
   }
 
@@ -57,7 +58,7 @@ const performancesOf = async (trackPerformanceIds: unknown[]) => {
 
 /** For a body that names the performance as `performanceId`. */
 export const validatePerformanceAccess = allowWhenCallerMayChange(async (body) =>
-  isValidObjectId(body.performanceId) ? [String(body.performanceId)] : undefined
+  objectIdFrom(body.performanceId) ? [String(body.performanceId)] : undefined
 )
 
 /** For a body that names one track performance as `trackPerformanceId`. */

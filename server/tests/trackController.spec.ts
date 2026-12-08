@@ -816,6 +816,18 @@ describe('trackController test', () => {
     })
   })
 
+  // A number passes mongoose's isValidObjectId but cannot be cast to an ObjectId.
+  describe('playback with an id that is not a 24-character hex string', () => {
+    it('is refused with 400', async () => {
+      const performanceId = await createTestPerformance()
+      await agent.post('/api/track/load').send({ trackId: 123, performanceId }).expect(400)
+      await agent.post('/api/track/start').send({ trackId: 123, performanceId }).expect(400)
+      await agent.post('/api/track/load').send({ trackId: generateMockId(), performanceId: 123 }).expect(400)
+      await agent.post('/api/track/start').send({ trackId: generateMockId(), performanceId: 123 }).expect(400)
+      await agent.post('/api/track/stop').send({ performanceId: 123 }).expect(400)
+    })
+  })
+
   describe('POST /api/track/download/:id', () => {
     it('should return 400 if invalid trackId provided', async () => {
       await agent.get('/api/track/download/invalidId').expect(400)

@@ -1,12 +1,12 @@
 import { Request, Response, NextFunction } from 'express'
 import { Track } from '../models/track'
-import { isValidObjectId } from 'mongoose'
+import { objectIdFrom } from '../lib/objectId'
 
 export const validateTrackAccess = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const trackIds = req.body.trackIds
 
-    if (!trackIds || trackIds.some((trackId: string) => !trackId || !isValidObjectId(trackId))) {
+    if (!trackIds || trackIds.some((trackId: string) => !trackId || !objectIdFrom(trackId))) {
       return res.status(400).json({ error: 'Invalid input data' })
     }
 

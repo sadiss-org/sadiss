@@ -12,6 +12,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { SadissWebSocketServer, SadissWebSocket } from '../lib/SadissWebsocket'
 import { AdminRegistrationMessage, readInboundMessage } from '../lib/inboundMessage'
 import { authenticatedUserId } from '../lib/adminAuth'
+import { objectIdFrom } from '../lib/objectId'
 import { SadissPerformance, visibleTo } from '../models/sadissPerformance'
 import {
   DEFAULT_TICK_MS,
@@ -156,9 +157,6 @@ const registerDevice = (client: SadissWebSocket, clientInfo: ClientInfoMessage) 
   connectionLog.identified(client)
 }
 
-/** How a performance id is written: the one spelling an ObjectId prints as. */
-const OBJECT_ID = /^[0-9a-f]{24}$/
-
 /**
  * Whether a performance with this id matching `filter` exists, or undefined
  * when the database could not say. `what` names the check in the console
@@ -166,7 +164,7 @@ const OBJECT_ID = /^[0-9a-f]{24}$/
  */
 const findPerformance = async (performanceId: string, filter: object, what: string) => {
   // Mongo also matches other spellings of the same id, which would each name a file of their own.
-  if (!OBJECT_ID.test(performanceId)) return false
+  if (!objectIdFrom(performanceId)) return false
 
   try {
     return !!(await SadissPerformance.exists({ _id: performanceId, ...filter }))

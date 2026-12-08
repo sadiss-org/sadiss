@@ -2,7 +2,7 @@ import { Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
 import { SadissPerformance, Track } from '../models'
 import { Types } from 'mongoose'
-import { isValidObjectId } from 'mongoose'
+import { objectIdFrom } from '../lib/objectId'
 import { setStartTime } from '../services/trackPerformanceService'
 import { InvalidInputError, ProcessingError } from '../errors'
 
@@ -10,7 +10,7 @@ export const addTracksToPerformance = async (req: Request, res: Response) => {
   try {
     const { trackIds, performanceId } = req.body
 
-    if (!performanceId || !isValidObjectId(performanceId)) {
+    if (!performanceId || !objectIdFrom(performanceId)) {
       return res.status(400).send({ error: 'Please provide a valid performanceId' })
     }
 
@@ -72,9 +72,7 @@ export const updateTrackPerformanceOrder = async (req: Request, res: Response) =
     // Check if the provided data is valid
     const someInputDataIsInvalid = trackPerformances.some(
       (trackPerformance: TrackPerformanceIdAndSortOrder) =>
-        !trackPerformance.trackPerformanceId ||
-        !trackPerformance.sortOrder ||
-        !isValidObjectId(trackPerformance.trackPerformanceId)
+        !trackPerformance.trackPerformanceId || !trackPerformance.sortOrder || !objectIdFrom(trackPerformance.trackPerformanceId)
     )
     if (someInputDataIsInvalid) {
       return res.status(400).send({ error: 'Invalid input data' })
@@ -98,7 +96,7 @@ export const deleteTrackFromPerformance = async (req: Request, res: Response) =>
     const { trackPerformanceId } = req.body
 
     // Check if the provided data is valid
-    if (!trackPerformanceId || !isValidObjectId(trackPerformanceId)) {
+    if (!trackPerformanceId || !objectIdFrom(trackPerformanceId)) {
       return res.status(400).send({ error: 'Invalid input data' })
     }
 
@@ -123,7 +121,7 @@ export const updateStartTime = async (req: Request, res: Response) => {
   try {
     const { trackPerformanceId, startTime } = req.body
 
-    if (!trackPerformanceId || !isValidObjectId(trackPerformanceId)) {
+    if (!trackPerformanceId || !objectIdFrom(trackPerformanceId)) {
       return res.status(400).send({ error: 'Please provide a valid trackPerformanceId' })
     }
 

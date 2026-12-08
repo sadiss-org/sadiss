@@ -139,7 +139,7 @@ describe('performanceController test', () => {
     })
 
     it('should return a 404 error if performance is not found', async () => {
-      const res = await agent.post('/api/performance/delete/123456789012').send()
+      const res = await agent.post(`/api/performance/delete/${generateMockId()}`).send()
 
       expect(res.status).toBe(404)
       expect(res.body).toEqual({ error: 'Performance not found' })
@@ -150,7 +150,7 @@ describe('performanceController test', () => {
         throw new Error('Server error')
       })
 
-      const res = await agent.post('/api/performance/delete/123456789012').send()
+      const res = await agent.post(`/api/performance/delete/${generateMockId()}`).send()
 
       expect(res.status).toBe(500)
     })
@@ -184,7 +184,7 @@ describe('performanceController test', () => {
     })
 
     it('should return a 404 error if performance is not found', async () => {
-      const res = await agent.post('/api/performance/edit/123456789012').send()
+      const res = await agent.post(`/api/performance/edit/${generateMockId()}`).send()
 
       expect(res.status).toBe(404)
       expect(res.body).toEqual({ error: 'Performance not found' })
@@ -195,7 +195,7 @@ describe('performanceController test', () => {
         throw new Error('Server error')
       })
 
-      const res = await agent.post('/api/performance/edit/123456789012').send()
+      const res = await agent.post(`/api/performance/edit/${generateMockId()}`).send()
 
       expect(res.status).toBe(500)
     })
