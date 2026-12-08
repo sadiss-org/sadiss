@@ -29,8 +29,9 @@ if (process.env.NODE_ENV !== 'test') {
   dotenv.config({ path: '.env.test' })
 }
 
-if (!fs.existsSync(process.env.CHUNKS_DIR!)) {
-  fs.mkdirSync(process.env.CHUNKS_DIR!)
+// Several processes can start the server at once (the test files run in parallel), so the folder is
+// made in one step that leaves an existing folder alone, never checked first and made after.
+if (fs.mkdirSync(process.env.CHUNKS_DIR!, { recursive: true })) {
   console.log('Directory created: ', process.env.CHUNKS_DIR)
 }
 
