@@ -9,7 +9,7 @@ vi.mock("../src/api", () => ({ editTrack: vi.fn(), downloadTrack: vi.fn() }))
 vi.mock("vue-router", () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 describe("EditTrackView: changes the server does not save", () => {
-  it("shows the reason at the top of the form", async () => {
+  it("shows the reason the server gives", async () => {
     Element.prototype.scrollIntoView = () => {}
     const rejection = "TTS rate must be a number from 0.2 to 1.5."
     vi.mocked(editTrack).mockRejectedValue(new Error(rejection))
