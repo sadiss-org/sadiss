@@ -3,7 +3,8 @@ import { SadissPerformance } from '../models/sadissPerformance'
 import { performanceToChange, performanceToSee, visibleTo } from '../services/access'
 import { User } from '../models/user'
 import { TrackPerformance } from '../models'
-import { notDeleted, softDelete } from '../models/softDelete'
+import { notDeleted } from '../models/softDelete'
+import { removeWithLinks } from '../services/removal'
 
 // Get all performances that are public or owned by the user
 export const getPerformances = async (req: Request, res: Response, next: NextFunction) => {
@@ -104,10 +105,12 @@ export const deletePerformance = async (req: Request, res: Response, next: NextF
   try {
     const performance = await performanceToChange(req.params.id, req.user!._id)
 
-    for (const trackPerformance of await TrackPerformance.find({ performance: performance._id })) {
-      await softDelete(trackPerformance, req.user!._id)
-    }
-    await softDelete(performance, req.user!._id)
+    await removeWithLinks({
+      links: { performance: performance._id },
+      record: performance,
+      userId: req.user!._id,
+      action: 'deleting this performance'
+    })
 
     res.status(200).json({ message: 'Performance deleted' })
   } catch (error) {

@@ -1,25 +1,29 @@
 import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
-import { softDelete } from '../models/softDelete'
 import { setStartTime } from '../services/trackPerformanceService'
-import { isPlaying } from '../services/playbackService'
-import { performanceToChange, trackPerformanceToChange, tracksToSee } from '../services/access'
+import { removeWithLinks } from '../services/removal'
+import { performanceToChange, requireTracksToSee, trackPerformanceToChange } from '../services/access'
 import { requireObjectId } from '../lib/objectId'
-import { ConflictError, InvalidInputError } from '../errors'
+import { InvalidInputError } from '../errors'
 
 export const addTracksToPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { trackIds, performanceId } = req.body
 
     const performance = await performanceToChange(performanceId, req.user!._id)
-    await tracksToSee(trackIds, req.user!._id)
+
+    if (!Array.isArray(trackIds) || !trackIds.length) {
+      throw new InvalidInputError('Please provide at least one track')
+    }
+    const tracks = trackIds.map((trackId: unknown) => requireObjectId(trackId, 'trackId'))
+    await requireTracksToSee(tracks, req.user!._id)
 
     const trackPerformancesCount = await TrackPerformance.countDocuments({ performance: performance._id })
     let sortOrder = trackPerformancesCount + 1
     const startTime = 0
 
-    const trackPerformances = trackIds.map((trackId: string) => ({
-      track: trackId,
+    const trackPerformances = tracks.map((track) => ({
+      track,
       performance: performance._id,
       sortOrder: sortOrder++,
       startTime
@@ -77,13 +81,7 @@ export const deleteTrackFromPerformance = async (req: Request, res: Response, ne
   try {
     const trackPerformance = await trackPerformanceToChange(req.body.trackPerformanceId, req.user!._id)
 
-    // Removing the track that plays would leave the performance playing a track
-    // the admin no longer lists, with nothing to stop it from.
-    if (isPlaying(String(trackPerformance.performance), String(trackPerformance.track))) {
-      throw new ConflictError('Stop playback before removing this track.')
-    }
-
-    await softDelete(trackPerformance, req.user!._id)
+    await removeWithLinks({ links: { _id: trackPerformance._id }, userId: req.user!._id, action: 'removing this track' })
 
     res.status(200).send({ message: 'Track performance deleted' })
   } catch (error) {

@@ -13,7 +13,7 @@
 
 import { Types } from 'mongoose'
 import { SadissPerformance, Track, TrackPerformance } from '../models'
-import { ForbiddenError, InvalidInputError, NotFoundError } from '../errors'
+import { ForbiddenError, NotFoundError } from '../errors'
 import { requireObjectId } from '../lib/objectId'
 import { notDeleted } from '../models/softDelete'
 
@@ -55,22 +55,12 @@ export const trackToSee = async (id: unknown, userId: UserId, fields?: string) =
   return track
 }
 
-/**
- * The tracks `ids` names, if the account may see every one of them. A track
- * named more than once is returned once.
- */
-export const tracksToSee = async (ids: unknown, userId: UserId) => {
-  if (!Array.isArray(ids) || !ids.length) {
-    throw new InvalidInputError('Please provide at least one track')
-  }
-
-  // The same track may be added more than once, so each id counts once.
-  const distinctTrackIds = new Set(ids.map((id: unknown) => String(requireObjectId(id, 'trackId'))))
-  const tracks = await Track.find({ _id: { $in: [...distinctTrackIds] }, ...visibleTo(userId) })
-  if (tracks.length !== distinctTrackIds.size) {
+/** Fails with NotFoundError unless the account may see every track `trackIds` names. */
+export const requireTracksToSee = async (trackIds: Types.ObjectId[], userId: UserId) => {
+  const distinctTrackIds = new Set(trackIds.map(String))
+  if ((await Track.countDocuments({ _id: { $in: [...distinctTrackIds] }, ...visibleTo(userId) })) !== distinctTrackIds.size) {
     throw new NotFoundError('One or more tracks not found')
   }
-  return tracks
 }
 
 /** The track `id` names, if the account may change it. */
@@ -93,19 +83,18 @@ export const trackPerformanceToChange = async (id: unknown, userId: UserId) => {
 }
 
 /**
- * The track `trackId` names and its place in a performance whose playback the
- * account controls, if the track is still in that performance: neither the
- * track nor its place in the performance is deleted.
+ * What playing `trackId` in `performanceId` needs, if the account may: the
+ * account may change the performance, may see the track, and the track is
+ * still in the performance (its place there is not removed).
  */
-export const trackToPlay = async (trackId: unknown, performanceId: Types.ObjectId) => {
-  const trackPerformance = await TrackPerformance.findOne({
-    track: requireObjectId(trackId, 'trackId'),
-    performance: performanceId,
-    ...notDeleted
-  })
-  const track = trackPerformance && (await Track.findOne({ _id: trackPerformance.track, ...notDeleted }))
-  if (!trackPerformance || !track) {
+export const trackToPlay = async (trackId: unknown, performanceId: unknown, userId: UserId) => {
+  const track = requireObjectId(trackId, 'trackId')
+  const performance = await performanceToChange(performanceId, userId)
+
+  const trackPerformance = await TrackPerformance.findOne({ track, performance: performance._id, ...notDeleted })
+  const playable = trackPerformance && (await Track.findOne({ _id: track, ...visibleTo(userId) }))
+  if (!trackPerformance || !playable) {
     throw new NotFoundError('Track not found in this performance.')
   }
-  return { track, trackPerformance }
+  return { performance, track: playable, trackPerformance }
 }

@@ -9,8 +9,7 @@ import mongoose from 'mongoose'
 import { TtsJson } from '../types'
 import { trackSchema } from '../models/track'
 import { performanceToChange, trackToChange, trackToPlay, trackToSee } from '../services/access'
-import { TrackPerformance } from '../models'
-import { softDelete } from '../models/softDelete'
+import { removeWithLinks } from '../services/removal'
 import { LOGIN_COOKIE } from '../services/authService'
 import { createSession, startSession, stopSession } from '../services/playbackService'
 import path from 'path'
@@ -40,8 +39,7 @@ export const handleLoadTrackForPlayback = async (req: Request, res: Response, ne
   const { trackId, performanceId } = req.body
 
   try {
-    const performance = await performanceToChange(performanceId, req.user!._id)
-    const { track } = await trackToPlay(trackId, performance._id)
+    const { track } = await trackToPlay(trackId, performanceId, req.user!._id)
 
     const result = await loadTrackForPlayback(track)
 
@@ -60,9 +58,9 @@ export const startTrack = async (req: Request, res: Response, next: NextFunction
   const startTime = Date.now() / 1000
 
   try {
-    const performance = await performanceToChange(performanceId, req.user!._id)
+    const { performance, ...toPlay } = await trackToPlay(trackId, performanceId, req.user!._id)
 
-    const session = await createSession(performance._id, await trackToPlay(trackId, performance._id), Boolean(loop))
+    const session = await createSession(performance._id, toPlay, Boolean(loop))
 
     const trackStarted = startSession(session, startTime, req.wss)
     if (trackStarted) {
@@ -79,10 +77,7 @@ export const deleteTrack = async (req: Request, res: Response, next: NextFunctio
   try {
     const track = await trackToChange(req.params.id, req.user!._id)
 
-    for (const trackPerformance of await TrackPerformance.find({ track })) {
-      await softDelete(trackPerformance, req.user!._id)
-    }
-    await softDelete(track, req.user!._id)
+    await removeWithLinks({ links: { track: track._id }, record: track, userId: req.user!._id, action: 'deleting this track' })
 
     res.status(200).json({ message: 'Track deleted' })
   } catch (error) {
@@ -341,11 +336,10 @@ export const stopTrack = async (req: Request, res: Response, next: NextFunction)
   try {
     const performance = await performanceToChange(req.body.performanceId, req.user!._id)
 
-    if (stopSession(performance._id)) {
-      res.send({ message: 'Track stopped.' })
-    } else {
-      res.status(404).send({ message: 'Nothing is playing in this performance.' })
+    if (!stopSession(performance._id)) {
+      throw new NotFoundError('Nothing is playing in this performance.')
     }
+    res.send({ message: 'Track stopped.' })
   } catch (error) {
     next(error)
   }

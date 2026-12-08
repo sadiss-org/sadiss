@@ -1,6 +1,5 @@
 import { SadissPerformance, Track, TrackPerformance } from '../models'
 import { createSession, getSession, startSession, stopSession } from '../services/playbackService'
-import { trackToPlay } from '../services/access'
 import { createTestPerformance, createTestTrack, createTestTrackPerformance } from './testUtils'
 import { User } from '../models/user'
 import { generateMockId } from './testUtils'
@@ -916,7 +915,15 @@ describe('trackController test', () => {
     it(`cannot be stopped: ${status}`, async () => {
       const { trackId, performanceId } = await someoneElsesTrackPerformance()
       startSession(
-        await createSession(performanceId, await trackToPlay(trackId, performanceId), false),
+        // Started directly: through the API only the performance's creator may start it.
+        await createSession(
+          performanceId,
+          {
+            track: (await Track.findById(trackId))!,
+            trackPerformance: (await TrackPerformance.findOne({ track: trackId, performance: performanceId }))!
+          },
+          false
+        ),
         Date.now() / 1000,
         global.testWss
       )
@@ -1052,6 +1059,68 @@ describe('trackController test', () => {
       const res = await agent.get('/api/tracks').expect(500)
 
       expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
+    })
+  })
+
+  describe('deleting a track', () => {
+    it('answers 409 while a performance plays it and deletes nothing, and deletes it once playback stopped', async () => {
+      const { tracks, performanceId, trackPerformances } = await createTestTrackPerformance()
+      const trackId = tracks[0]._id
+      await agent.post('/api/track/start').send({ trackId, performanceId }).expect(200)
+
+      try {
+        const res = await agent.post(`/api/track/delete/${trackId}`)
+
+        expect(res.status).toBe(409)
+        expect(res.body).toEqual({ message: 'Stop playback before deleting this track.' })
+        expect((await Track.findById(trackId))!.deleted).toBeUndefined()
+        expect((await TrackPerformance.findById(trackPerformances[0]._id))!.deleted).toBeUndefined()
+      } finally {
+        await agent.post('/api/track/stop').send({ performanceId }).expect(200)
+      }
+
+      await agent.post(`/api/track/delete/${trackId}`).expect(200)
+    })
+
+    it('keeps when and by whom it was already removed from a performance', async () => {
+      const { tracks, trackPerformances } = await createTestTrackPerformance()
+      const removedEarlier = new Date('2026-01-01T00:00:00Z')
+      await TrackPerformance.updateOne({ _id: trackPerformances[0]._id }, { deleted: true, deletedAt: removedEarlier })
+
+      await agent.post(`/api/track/delete/${tracks[0]._id}`).expect(200)
+
+      expect((await TrackPerformance.findById(trackPerformances[0]._id))!.deletedAt).toEqual(removedEarlier)
+    })
+  })
+
+  describe('playback of a track the account may not see', () => {
+    /** A private performance of the test account holding a track another account created. */
+    const withSomeoneElsesTrack = async (isPublic: boolean) => {
+      const performanceId = await createTestPerformance(false)
+      const track = await someoneElsesTrack(isPublic)
+      await TrackPerformance.create({ track: track._id, performance: performanceId, sortOrder: 1, startTime: 0 })
+      return { trackId: track._id, performanceId }
+    }
+
+    it('is refused with 404 once its creator made it private', async () => {
+      const { trackId, performanceId } = await withSomeoneElsesTrack(false)
+
+      const load = await agent.post('/api/track/load').send({ trackId, performanceId })
+      const start = await agent.post('/api/track/start').send({ trackId, performanceId })
+
+      expect(load.status).toBe(404)
+      expect(load.body).toEqual({ message: 'Track not found in this performance.' })
+      expect(start.status).toBe(404)
+      expect(getSession(performanceId)).toBeUndefined()
+    })
+
+    it('is not what stops a public track of someone else from loading', async () => {
+      const { trackId, performanceId } = await withSomeoneElsesTrack(true)
+
+      const res = await agent.post('/api/track/load').send({ trackId, performanceId })
+
+      // The track has no chunk file, so loading fails after the access checks.
+      expect(res.status).not.toBe(404)
     })
   })
 })

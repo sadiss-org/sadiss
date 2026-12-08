@@ -312,6 +312,43 @@ describe('performanceController test', () => {
       expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
     })
   })
+
+  describe('deleting a performance', () => {
+    it('answers 409 while it plays and deletes nothing, and deletes it once playback stopped', async () => {
+      const { tracks, performanceId, trackPerformances } = await createTestTrackPerformance()
+      await agent.post('/api/track/start').send({ trackId: tracks[0]._id, performanceId }).expect(200)
+
+      try {
+        const res = await agent.post(`/api/performance/delete/${performanceId}`)
+
+        expect(res.status).toBe(409)
+        expect(res.body).toEqual({ message: 'Stop playback before deleting this performance.' })
+        expect((await SadissPerformance.findById(performanceId))!.deleted).toBeUndefined()
+        expect((await TrackPerformance.findById(trackPerformances[0]._id))!.deleted).toBeUndefined()
+      } finally {
+        await agent.post('/api/track/stop').send({ performanceId }).expect(200)
+      }
+
+      await agent.post(`/api/performance/delete/${performanceId}`).expect(200)
+    })
+
+    it('keeps when and by whom an already removed track was removed', async () => {
+      const { performanceId, trackPerformances } = await createTestTrackPerformance(2)
+      const removedEarlier = new Date('2026-01-01T00:00:00Z')
+      const someoneElse = generateMockId()
+      await TrackPerformance.updateOne(
+        { _id: trackPerformances[0]._id },
+        { deleted: true, deletedAt: removedEarlier, deletedBy: someoneElse }
+      )
+
+      await agent.post(`/api/performance/delete/${performanceId}`).expect(200)
+
+      const removed = await TrackPerformance.findById(trackPerformances[0]._id)
+      expect(removed!.deletedAt).toEqual(removedEarlier)
+      expect(removed!.deletedBy.toString()).toBe(someoneElse.toString())
+      expect((await TrackPerformance.findById(trackPerformances[1]._id))!.deleted).toBe(true)
+    })
+  })
 })
 
 export {}
