@@ -1,3 +1,4 @@
+import { partialFilePartName } from '@server/types/UploadPartName'
 import { partialFile, TrackShape, ttsFiles } from './track'
 
 /** A generated track in its own performance on the server under test, ready to play. */
@@ -63,7 +64,7 @@ export const createTarget = async (apiUrl: string, email: string, password: stri
       form.append('waveform', 'sine')
       form.append('ttsRate', '1')
       form.append('isPublic', 'false')
-      form.append('files', new Blob([partialFile(shape)], { type: 'text/plain' }), 'partialfile_loadtest.txt')
+      form.append('files', new Blob([partialFile(shape)], { type: 'text/plain' }), partialFilePartName('loadtest'))
       for (const { name, content } of ttsFiles(shape)) form.append('files', new Blob([content], { type: 'text/plain' }), name)
       const track = await call('/api/track/create', { method: 'POST', body: form })
       const trackId = stringField(track, '_id', 'track')

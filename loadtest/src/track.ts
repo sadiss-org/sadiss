@@ -1,3 +1,5 @@
+import { ttsFilePartName } from '@server/types/UploadPartName'
+
 export interface TrackShape {
   /** Length of the track in seconds. */
   seconds: number
@@ -76,9 +78,9 @@ const srtTimestamp = (seconds: number) => {
 }
 
 /**
- * The TTS files of a track, one SRT file per voice and language. The upload
- * reads the voice and the language from the file name, `ttsfile_<voice>_<lang>_<name>`,
- * split at underscores, so neither may contain one.
+ * The TTS files of a track, one SRT file per voice and language, each named as
+ * the upload reads it (`ttsFilePartName`), so the language may not contain an
+ * underscore.
  */
 export const ttsFiles = (track: TrackShape): { name: string; content: string }[] => {
   const all = phrases(track)
@@ -88,7 +90,7 @@ export const ttsFiles = (track: TrackShape): { name: string; content: string }[]
       const entries = all
         .filter((phrase) => phrase.voice === voice)
         .map(({ time }, index) => `${index + 1}\n${srtTimestamp(time)} --> ${srtTimestamp(time + 0.4)}\n${phraseText(voice, lang, time)}\n`)
-      return { name: `ttsfile_${voice}_${lang}_loadtest`, content: entries.join('\n') }
+      return { name: ttsFilePartName(voice, lang, 'loadtest'), content: entries.join('\n') }
     })
   )
 }

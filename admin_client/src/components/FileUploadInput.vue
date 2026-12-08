@@ -1,31 +1,30 @@
 <script setup lang="ts">
-import { ref, useTemplateRef } from "vue"
+import { computed, ref, useTemplateRef } from "vue"
 import { useI18n } from "vue-i18n"
 import IconFile from "../assets/file.svg"
 
 const props = defineProps<{
   buttonText: string
   accept?: string
+  /** The name of a file already stored, shown while no file is chosen. */
   selectedFileName?: string
 }>()
 
-const emit = defineEmits<{
-  (e: "fileSelected", file: File | null): void
-}>()
+/**
+ * The chosen file. Cancelling the file dialog keeps an earlier pick, because the input is emptied
+ * once it has been read and so reports no change; a drop of something that is not a file clears it.
+ */
+const file = defineModel<File | null>()
 
 const { t } = useI18n()
 
 const fileInput = useTemplateRef("fileInput")
-const fileNameToDisplay = ref(props.selectedFileName || t("no_file_selected"))
+const fileNameToDisplay = computed(
+  () => file.value?.name || props.selectedFileName || t("no_file_selected")
+)
 
-const handleFileSelection = (file: File | null) => {
-  if (file) {
-    fileNameToDisplay.value = file.name
-    emit("fileSelected", file)
-  } else {
-    fileNameToDisplay.value = t("no_file_selected")
-    emit("fileSelected", null)
-  }
+const handleFileSelection = (selected: File | null) => {
+  file.value = selected
 }
 
 const handleFileUpload = (e: Event) => {
@@ -33,6 +32,9 @@ const handleFileUpload = (e: Event) => {
   const selectedFile =
     input.files && input.files.length > 0 ? input.files[0] : null
   handleFileSelection(selectedFile)
+  // An input still holding a file reports no change when that file is picked again, for example
+  // after a drop replaced or cleared it.
+  input.value = ""
 }
 
 const handleFileDrop = (e: DragEvent) => {

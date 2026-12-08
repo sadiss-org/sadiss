@@ -3,7 +3,7 @@ import fs from 'fs'
 
 describe('convertSrtToJson test', () => {
   it('correctly converts .srt file to JSON', () => {
-    const srtFiles = [{ path: './tests/testFiles/testSrtFile.srt', originalname: 'voice_0_en-US' }]
+    const srtFiles = [{ path: './tests/testFiles/testSrtFile.srt', voice: '0', lang: 'en-US' }]
 
     const { ttsLangs, ttsJson } = convertSrtToJson(srtFiles)
 

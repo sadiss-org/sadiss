@@ -5,6 +5,6 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     globalSetup: ['tests/globalSetup.ts'],
-    setupFiles: ['tests/setupTests.ts']
+    setupFiles: ['tests/loadTestEnv.ts', 'tests/setupTests.ts']
   }
 })

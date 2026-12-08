@@ -26,7 +26,8 @@ import { NotFoundError } from '../errors/NotFoundError'
 import { ProcessingError } from '../errors/ProcessingError'
 import { ForbiddenError } from '../errors/ForbiddenError'
 import unzipper from 'unzipper'
-import { getPartialFileByPrefix } from '../services/fileService'
+import { midiToFrames } from '../tools/midiToFrames'
+import { midiFilesInVoiceOrder, readUploadPartName } from '../types/UploadPartName'
 
 const uuid = require('uuid')
 
@@ -145,23 +146,29 @@ export const getTrack = async (req: Request, res: Response) => {
   }
 }
 
-export const uploadTrack = async (req: Request, res: Response) => {
-  const validationFailedMessage = validateInputsForUpload(req)
+export const uploadTrack = async (req: Request, res: Response, next: NextFunction) => {
+  const files = Array.isArray(req.files) ? req.files : []
+  const validated = validateInputsForUpload(req, files)
 
-  if (validationFailedMessage) {
-    if (req.files && req.files.length) {
-      deleteFilesIfValidationFailed(req)
-    }
-    res.status(400).send({ message: validationFailedMessage })
+  if ('rejection' in validated) {
+    deleteUploads(files)
+    res.status(400).send({ message: validated.rejection })
     return
   }
 
+  const { name, partialFile, midiVoices, ttsFiles } = validated
+  // The frames file built from the MIDI files is stored with the uploads, like an uploaded partials file.
+  const framesFile = midiVoices.length ? framesFileFor(name, path.dirname(midiVoices[0].file.path)) : null
   try {
-    const partialFilePrefix = 'partialfile_'
+    if (framesFile) {
+      writeFramesFile(midiVoices, framesFile.path)
+    }
 
-    const partialFileInfo = getPartialFileByPrefix(<File[]>req.files, partialFilePrefix)
+    const partialFileInfo = partialFile
+      ? { origName: partialFile.name + '.txt', fileName: partialFile.file.filename, path: partialFile.file.path }
+      : framesFile
 
-    const { ttsFilesToSave, ttsLangs, ttsJson } = handleUploadedTtsFiles(<File[]>req.files)
+    const { ttsFilesToSave, ttsLangs, ttsJson } = handleUploadedTtsFiles(ttsFiles)
 
     const filename = uuid.v4()
 
@@ -174,7 +181,6 @@ export const uploadTrack = async (req: Request, res: Response) => {
       }
     })
 
-    const name = req.body.name
     const notes = req.body.notes
     const mode = req.body.mode
     const waveform = req.body.waveform
@@ -198,47 +204,119 @@ export const uploadTrack = async (req: Request, res: Response) => {
       trackLengthInChunks
     )
 
+    // The track keeps the frames file built from the MIDI files, not the MIDI files themselves.
+    deleteUploads(midiVoices.map(({ file }) => file))
     res.status(201).json(track)
   } catch (err) {
     logger.error('Failed uploading track with:', err)
-    res.status(500).send(err)
+    deleteUploads(framesFile ? [...files, framesFile] : files)
+    next(err)
   }
 }
 
-const validateInputsForUpload = (req: Request) => {
-  if (!req.files || !req.files.length) {
-    return 'No files were uploaded.'
+type PartialFileUpload = { file: File; name: string }
+type MidiVoiceUpload = { file: File; name: string }
+type TtsFileUpload = { file: File; voice: string; lang: string; name: string }
+
+/** The uploaded files by what their part names say: the MIDI files in voice order. */
+interface UploadParts {
+  partialFile: PartialFileUpload | null
+  midiVoices: MidiVoiceUpload[]
+  ttsFiles: TtsFileUpload[]
+}
+
+/** A track upload that can be used: the track's name as the track rules read it, and its files by kind. */
+interface ValidUpload extends UploadParts {
+  name: string
+}
+
+/** Why the upload cannot be used, or the name and the files to build the track from. */
+const validateInputsForUpload = (req: Request, files: File[]): { rejection: string } | ValidUpload => {
+  if (!files.length) {
+    return { rejection: 'No files were uploaded.' }
   }
 
   if (!req.body.name) {
-    return 'No name provided.'
+    return { rejection: 'No name provided.' }
   }
 
+  // A field sent more than once, or with a key in brackets, arrives as an array or an object.
+  const named = new Track({ name: req.body.name })
+  if (named.validateSync(['name'])) {
+    return { rejection: 'Track name must be text.' }
+  }
+  const { name } = named
+
   if (!req.body.mode) {
-    return 'No mode provided.'
+    return { rejection: 'No mode provided.' }
   }
 
   if (!req.body.waveform) {
-    return 'No waveform provided.'
+    return { rejection: 'No waveform provided.' }
   }
 
   if (new Track({ ttsRate: req.body.ttsRate }).validateSync(['ttsRate'])) {
-    return ttsRateMessage
+    return { rejection: ttsRateMessage }
   }
 
-  return null
+  const parts = uploadPartsOf(files)
+  if ('rejection' in parts) {
+    return parts
+  }
+  if (parts.midiVoices.length && parts.partialFile) {
+    return { rejection: 'A track takes either a partials file or MIDI files, not both.' }
+  }
+  if (parts.midiVoices.length && req.body.mode !== 'choir') {
+    return { rejection: 'MIDI files can only be used in choir mode.' }
+  }
+  return { name, ...parts }
 }
 
-const deleteFilesIfValidationFailed = (req: Request) => {
-  try {
-    if (Array.isArray(req.files)) {
-      const uploadsDir = path.join(__dirname, `../${process.env.UPLOADS_DIR}`)
-      req.files.forEach((file) => {
-        fs.unlinkSync(`${uploadsDir}/${file.filename}`)
-      })
+/**
+ * The uploaded files by kind, read from their part names (types/UploadPartName.ts), or why they cannot
+ * be used: a part name of no kind, or MIDI voices that do not run from 0 without gaps or repeats.
+ */
+const uploadPartsOf = (files: File[]): UploadParts | { rejection: string } => {
+  let partialFile: PartialFileUpload | null = null
+  const midiFiles: { voice: number; file: MidiVoiceUpload }[] = []
+  const ttsFiles: TtsFileUpload[] = []
+  for (const file of files) {
+    const part = readUploadPartName(file.originalname)
+    if (!part) {
+      return { rejection: `File "${file.originalname}" is not named as a partials, MIDI or TTS file.` }
     }
-  } catch (err) {
-    logger.error('Failed deleting files with:', err)
+    if ('partialFile' in part) {
+      partialFile ??= { file, ...part.partialFile }
+    } else if ('midiFile' in part) {
+      const { voice, name } = part.midiFile
+      midiFiles.push({ voice, file: { file, name } })
+    } else {
+      ttsFiles.push({ file, ...part.ttsFile })
+    }
+  }
+
+  // The voices sent must run from 0, so as many voices as files are needed.
+  const midiVoices = midiFilesInVoiceOrder(midiFiles, midiFiles.length)
+  if ('rejection' in midiVoices) {
+    return midiVoices
+  }
+  return { partialFile, midiVoices: midiVoices.files, ttsFiles }
+}
+
+/**
+ * Deletes each file at the path it was stored at. A file already gone is skipped, and a file that
+ * cannot be deleted is logged without stopping the rest.
+ */
+const deleteUploads = (files: { path: string }[]) => {
+  for (const file of files) {
+    try {
+      fs.unlinkSync(file.path)
+    } catch (err) {
+      if (err instanceof Error && 'code' in err && err.code === 'ENOENT') {
+        continue
+      }
+      logger.error(`Failed deleting upload ${file.path} with:`, err)
+    }
   }
 }
 
@@ -326,25 +404,36 @@ export const stopTrack = (req: Request, res: Response) => {
   }
 }
 
-const handleUploadedTtsFiles = (files: File[]) => {
-  const ttsFilePrefix = 'ttsfile_'
-  const ttsFiles = Object.values(files).filter((file: File) => file.originalname.includes(ttsFilePrefix))
+const handleUploadedTtsFiles = (ttsFiles: TtsFileUpload[]) => {
   let ttsLangs: Set<string> | undefined
   let ttsJson: TtsJson | undefined
   let ttsFilesToSave: { origName: string; fileName: string }[] = []
   if (ttsFiles.length) {
-    ;({ ttsLangs, ttsJson } = convertSrtToJson(ttsFiles))
-    ttsFilesToSave = ttsFiles.map((file: File) => {
-      const [_, voice, lang, origName] = file.originalname.split('_')
+    ;({ ttsLangs, ttsJson } = convertSrtToJson(ttsFiles.map(({ file, voice, lang }) => ({ path: file.path, voice, lang }))))
+    ttsFilesToSave = ttsFiles.map(({ file, voice, lang, name }) => {
       return {
         voice,
         lang,
-        origName: origName + '.txt', // Add .txt even if original was .srt
+        origName: name + '.txt', // Add .txt even if original was .srt
         fileName: file.filename
       }
     })
   }
   return { ttsFilesToSave, ttsLangs, ttsJson }
+}
+
+/** Where the frames file built from a track's MIDI files goes, and the name it gets in the track's zip. */
+const framesFileFor = (trackName: string, uploadsFolder: string) => {
+  const fileName = uuid.v4()
+  // Kept to characters that are safe in a file name.
+  const origName = `${trackName.replace(/[^\p{L}\p{N} _-]/gu, '_')}_frames.txt`
+  return { origName, fileName, path: path.join(uploadsFolder, fileName) }
+}
+
+/** Writes the frames file of the uploaded MIDI files, one per voice, to `framesPath`. */
+const writeFramesFile = (midiVoices: MidiVoiceUpload[], framesPath: string) => {
+  const frames = midiToFrames(midiVoices.map(({ file, name }) => ({ name, bytes: fs.readFileSync(file.path) })))
+  fs.writeFileSync(framesPath, frames)
 }
 
 export const downloadTrack = async (req: Request, res: Response, next: NextFunction) => {

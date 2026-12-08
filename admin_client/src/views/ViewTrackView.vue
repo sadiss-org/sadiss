@@ -4,5 +4,5 @@ import TrackForm from "../components/TrackForm.vue"
 const { trackId } = defineProps<{ trackId: string }>()
 </script>
 <template>
-  <TrackForm :isViewMode="true" :trackId="trackId" />
+  <TrackForm mode="view" :trackId="trackId" />
 </template>

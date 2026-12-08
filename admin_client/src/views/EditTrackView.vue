@@ -8,18 +8,11 @@ const { trackId } = defineProps<{ trackId: string }>()
 
 const router = useRouter()
 
-const handleEditTrack = async (track: StoreTrack) => {
-  try {
-    await editTrack(trackId, track)
-    router.push({ name: "Tracks" })
-  } catch (error) {
-    console.error(error)
-  }
+const saveChanges = async (track: StoreTrack) => {
+  await editTrack(trackId, track)
+  await router.push({ name: "Tracks" })
 }
 </script>
 <template>
-  <TrackForm
-    :isEditMode="true"
-    :trackId="trackId"
-    @editTrack="handleEditTrack" />
+  <TrackForm mode="edit" :trackId="trackId" :save="saveChanges" />
 </template>

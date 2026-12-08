@@ -6,15 +6,11 @@ import { StoreTrack } from "../types"
 
 const router = useRouter()
 
-const handleStoreTrack = async (formData: StoreTrack) => {
-  try {
-    await storeTrack(formData)
-    await router.push("/tracks")
-  } catch (error) {
-    console.error(error)
-  }
+const saveTrack = async (track: StoreTrack) => {
+  await storeTrack(track)
+  await router.push("/tracks")
 }
 </script>
 <template>
-  <TrackForm @storeTrack="handleStoreTrack" />
+  <TrackForm mode="add" :save="saveTrack" />
 </template>

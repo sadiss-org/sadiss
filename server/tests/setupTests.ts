@@ -1,4 +1,3 @@
-import * as dotenv from 'dotenv'
 import { generateMockId } from './testUtils'
 import { connectDB, disconnectDB } from '../database'
 import request from 'supertest'
@@ -11,10 +10,6 @@ import path from 'path'
 import { app, server, wss } from '../server'
 import { beforeAll, beforeEach, afterEach, afterAll, inject, vi } from 'vitest'
 import { randomUUID } from 'crypto'
-
-dotenv.config({ path: '.env.test' })
-
-dotenv.config({ path: '.env.test' })
 
 export const agent = request.agent(app)
 

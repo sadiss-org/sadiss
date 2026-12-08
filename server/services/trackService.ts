@@ -9,6 +9,7 @@ import fs from 'fs'
 import archiver from 'archiver'
 import { logger } from '../tools'
 import { TrackDocument } from '../types'
+import { partialFilePartName, ttsFilePartName } from '../types/UploadPartName'
 import FormData from 'form-data'
 import axios from 'axios'
 import { trackRepository } from '../repositories/TrackRepository'
@@ -202,7 +203,7 @@ export async function uploadTrackFromJson(
       const partialFilePath = path.join(publicFolderPath, trackJson.partialFile.origName)
       if (fs.existsSync(partialFilePath)) {
         const fileNameWithoutExtension = trackJson.partialFile.origName.slice(0, '.txt'.length * -1)
-        formData.append('files', fs.createReadStream(partialFilePath) as any, `partialfile_${fileNameWithoutExtension}`)
+        formData.append('files', fs.createReadStream(partialFilePath) as any, partialFilePartName(fileNameWithoutExtension))
       } else {
         throw new ProcessingError(`Partial file not found: ${partialFilePath}`)
       }
@@ -216,7 +217,7 @@ export async function uploadTrackFromJson(
         formData.append(
           'files',
           fs.createReadStream(ttsFilePath) as any,
-          `ttsfile_${ttsFile.voice}_${ttsFile.lang}_${fileNameWithoutExtension}`
+          ttsFilePartName(ttsFile.voice, ttsFile.lang, fileNameWithoutExtension)
         )
       } else {
         throw new ProcessingError(`TTS file not found: ${ttsFilePath}`)
