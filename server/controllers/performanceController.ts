@@ -1,9 +1,8 @@
-import { Response, Request } from 'express'
-import mongoose, { isValidObjectId } from 'mongoose'
+import { NextFunction, Response, Request } from 'express'
+import { isValidObjectId } from 'mongoose'
 import { SadissPerformance, visibleTo } from '../models/sadissPerformance'
 import { User } from '../models/user'
 import { TrackPerformance } from '../models'
-import { validationMessage } from '../errors/validationMessage'
 
 // Get all performances that are public or owned by the user
 export const getPerformances = async (req: Request, res: Response) => {
@@ -156,7 +155,7 @@ export const deletePerformance = async (req: Request, res: Response) => {
   }
 }
 
-export const editPerformance = async (req: Request, res: Response) => {
+export const editPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: 'Invalid performance ID' })
@@ -187,9 +186,6 @@ export const editPerformance = async (req: Request, res: Response) => {
 
     res.status(200).json({ message: 'Performance updated' })
   } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError) {
-      return res.status(400).json({ error: validationMessage(error) })
-    }
-    res.status(500).json({ error: 'Server error' })
+    next(error)
   }
 }

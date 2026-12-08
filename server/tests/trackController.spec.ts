@@ -602,8 +602,8 @@ describe('trackController test', () => {
           .field('isPublic', false)
           .expect(400)
 
-        expect(res.body.error).toContain('Open Air (owner Bea)')
-        expect(res.body.error).toContain('make it private or remove the track from it')
+        expect(res.body.message).toContain('Open Air (owner Bea)')
+        expect(res.body.message).toContain('make it private or remove the track from it')
         const stored = await Track.findById(track._id).lean()
         expect(stored!.isPublic).toBe(true)
         expect(stored!.name).toBe('test track')
@@ -643,9 +643,22 @@ describe('trackController test', () => {
 
         const res = await agent.post(`/api/track/edit/${track._id}`).send({ isPublic: null }).expect(400)
 
-        expect(res.body.error).toContain('isPublic')
-        expect(res.body.error).not.toContain('public performance')
+        expect(res.body.message).toBe('Say whether the track is public or private.')
         expect((await Track.findById(track._id).lean())!.isPublic).toBe(true)
+      })
+
+      it('should show every reason an edit is refused, the TTS rate and the rule alike', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+
+        const res = await agent
+          .post(`/api/track/edit/${track._id}`)
+          .field('ttsRate', '1.7')
+          .field('isPublic', false)
+          .expect(400)
+
+        expect(res.body.message).toContain('TTS rate must be a number from 0.2 to 1.5.')
+        expect(res.body.message).toContain('A public performance can hold only public tracks')
       })
 
       it('should edit other fields of a public track in a public performance', async () => {
@@ -664,8 +677,32 @@ describe('trackController test', () => {
 
     it('should not edit track if the TTS rate is not a number or outside 0.2 to 1.5', async () => {
       const track = await createTestTrack('tts')
-      await agent.post(`/api/track/edit/${track._id}`).field('ttsRate', 'fast').expect(400)
-      await agent.post(`/api/track/edit/${track._id}`).field('ttsRate', '1.7').expect(400)
+      for (const ttsRate of ['fast', '1.7']) {
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('ttsRate', ttsRate).expect(400)
+        expect(res.body.message).toBe('TTS rate must be a number from 0.2 to 1.5.')
+      }
+    })
+
+    it('should refuse an empty track name with a message for people', async () => {
+      const track = await createTestTrack('tts')
+
+      const res = await agent.post(`/api/track/edit/${track._id}`).send({ name: '' }).expect(400)
+
+      expect(res.body.message).toBe('Track name is required.')
+    })
+
+    it('should refuse a value of the wrong type with a short message naming the field', async () => {
+      const track = await createTestTrack('tts')
+
+      const res = await agent.post(`/api/track/edit/${track._id}`).send({ isPublic: 'maybe' }).expect(400)
+
+      expect(res.body.message).toBe('isPublic has an invalid value.')
+    })
+
+    it('should refuse an invalid track id with a message', async () => {
+      const res = await agent.post('/api/track/edit/123').send({ name: 'renamed' }).expect(400)
+
+      expect(res.body.message).toBe('Invalid track id.')
     })
 
     // TODO: This test times out most of the time. I've also seen it pass.
@@ -687,7 +724,7 @@ describe('trackController test', () => {
       })
 
       const res = await agent.post(`/api/track/edit/${track._id}`).expect(500)
-      expect(res.body.error).toBe('Server error')
+      expect(res.body.message).toBe('An unexpected error occurred.')
     })
   })
 

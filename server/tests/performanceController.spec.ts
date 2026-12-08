@@ -192,10 +192,10 @@ describe('performanceController test', () => {
           .send({ name: 'renamed', isPublic: true })
           .expect(400)
 
-        expect(res.body.error).toContain(`Choir A (owner ${mockUser.username})`)
-        expect(res.body.error).toContain('Speech C')
-        expect(res.body.error).not.toContain('Drone B')
-        expect(res.body.error).toContain('remove those tracks from it')
+        expect(res.body.message).toContain(`Choir A (owner ${mockUser.username})`)
+        expect(res.body.message).toContain('Speech C')
+        expect(res.body.message).not.toContain('Drone B')
+        expect(res.body.message).toContain('remove those tracks from it')
         const stored = await SadissPerformance.findById(performanceId).lean()
         expect(stored!.isPublic).toBe(false)
         expect(stored!.name).toBe('test performance')
@@ -206,8 +206,7 @@ describe('performanceController test', () => {
 
         const res = await agent.post(`/api/performance/edit/${performanceId}`).send({ isPublic: null }).expect(400)
 
-        expect(res.body.error).toContain('isPublic')
-        expect(res.body.error).not.toContain('public performance')
+        expect(res.body.message).toBe('Say whether the performance is public or private.')
       })
 
       it('should make a performance public whose tracks are all public', async () => {

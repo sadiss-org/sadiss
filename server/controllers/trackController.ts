@@ -34,8 +34,6 @@ const uuid = require('uuid')
 
 const Track = mongoose.model('Track', trackSchema)
 
-const ttsRateMessage = 'TTS rate must be a number from 0.2 to 1.5.'
-
 export const handleLoadTrackForPlayback = async (req: Request, res: Response, next: NextFunction) => {
   const { trackId, performanceId } = req.body
 
@@ -256,8 +254,9 @@ const validateInputsForUpload = (req: Request, files: File[]): { rejection: stri
     return { rejection: 'No waveform provided.' }
   }
 
-  if (new Track({ ttsRate: req.body.ttsRate }).validateSync(['ttsRate'])) {
-    return { rejection: ttsRateMessage }
+  const ttsRateError = new Track({ ttsRate: req.body.ttsRate }).validateSync(['ttsRate'])
+  if (ttsRateError) {
+    return { rejection: validationMessage(ttsRateError) }
   }
 
   const parts = uploadPartsOf(files)
@@ -321,11 +320,10 @@ const deleteUploads = (files: { path: string }[]) => {
   }
 }
 
-export const editTrack = async (req: Request, res: Response) => {
+export const editTrack = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!isValidObjectId(req.params.id)) {
-      res.status(400).send({ error: 'Invalid track id.' })
-      return
+      throw new InvalidInputError('Invalid track id.')
     }
 
     const track = await Track.findById(req.params.id)
@@ -376,17 +374,9 @@ export const editTrack = async (req: Request, res: Response) => {
 
     track.set(patch)
 
-    track.save((err, updatedTrack) => {
-      if (err instanceof mongoose.Error.ValidationError) {
-        res.status(400).send({ error: err.errors.ttsRate ? ttsRateMessage : validationMessage(err) })
-      } else if (err) {
-        res.status(500).send({ error: err.message })
-      } else {
-        res.json(updatedTrack)
-      }
-    })
+    res.json(await track.save())
   } catch (err) {
-    res.status(500).json({ error: 'Server error' })
+    next(err)
   }
 }
 

@@ -31,16 +31,16 @@ const withoutExtension = (fileName: string) => {
 
 /**
  * An Error whose message is for the user: the server's own text when it rejects a request (400),
- * which says what to change, and the admin's text otherwise. `field` is where the route puts that text.
+ * which says what to change, and the admin's text otherwise.
  */
-const errorForUser = (error: unknown, field: "message" | "error") => {
-  if (!isAxiosError<Partial<Record<"message" | "error", string>>>(error)) {
+const errorForUser = (error: unknown) => {
+  if (!isAxiosError<{ message?: string }>(error)) {
     return new Error(t("error.anErrorOccurred"))
   }
   if (!error.response) {
     return new Error(t("error.noResponseFromServer"))
   }
-  const serverText = error.response.data?.[field]
+  const serverText = error.response.data?.message
   if (error.response.status === 400 && serverText) {
     return new Error(serverText)
   }
@@ -100,7 +100,7 @@ export async function storeTrack(trackData: StoreTrack) {
     )
     return response.data!.track
   } catch (error) {
-    throw errorForUser(error, "message")
+    throw errorForUser(error)
   }
 }
 
@@ -113,7 +113,7 @@ export async function editTrack(trackId: string, trackData: StoreTrack) {
     )
     return response.data.track
   } catch (error) {
-    throw errorForUser(error, "error")
+    throw errorForUser(error)
   }
 }
 

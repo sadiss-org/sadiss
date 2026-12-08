@@ -1,12 +1,12 @@
-import { Request, Response } from 'express'
+import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
 import { SadissPerformance, Track } from '../models'
-import mongoose, { Types, isValidObjectId } from 'mongoose'
+import { Types } from 'mongoose'
+import { isValidObjectId } from 'mongoose'
 import { setStartTime } from '../services/trackPerformanceService'
 import { InvalidInputError, ProcessingError } from '../errors'
-import { validationMessage } from '../errors/validationMessage'
 
-export const addTracksToPerformance = async (req: Request, res: Response) => {
+export const addTracksToPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { trackIds, performanceId } = req.body
 
@@ -24,8 +24,10 @@ export const addTracksToPerformance = async (req: Request, res: Response) => {
       return res.status(404).send({ error: 'Performance not found' })
     }
 
-    const tracksFound = await Track.countDocuments({ _id: { $in: trackIds }, deleted: { $ne: true } })
-    if (tracksFound !== trackIds.length) {
+    // The same track may be added more than once, so each id counts once.
+    const distinctTrackIds = new Set(trackIds.map(String))
+    const tracksFound = await Track.countDocuments({ _id: { $in: [...distinctTrackIds] }, deleted: { $ne: true } })
+    if (tracksFound !== distinctTrackIds.size) {
       return res.status(404).send({ error: 'One or more tracks not found' })
     }
 
@@ -47,10 +49,7 @@ export const addTracksToPerformance = async (req: Request, res: Response) => {
     })
     res.status(201).send({ trackPerformances: sanitizedDocuments })
   } catch (error) {
-    if (error instanceof mongoose.Error.ValidationError) {
-      return res.status(400).send({ error: validationMessage(error) })
-    }
-    res.status(500).send({ error: 'Server error' })
+    next(error)
   }
 }
 

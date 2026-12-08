@@ -141,6 +141,13 @@ describe('a public performance holds only public tracks', () => {
       expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
     })
 
+    it('allows a private track in a public performance that is deleted', async () => {
+      const performance = await createPerformance('Gone', true)
+      await SadissPerformance.findByIdAndUpdate(performance._id, { deleted: true })
+
+      await link((await createTrack('Choir A', false))._id, performance._id)
+    })
+
     it('allows a private track in a private performance and a public track in a public one', async () => {
       await link((await createTrack('Choir A', false))._id, (await createPerformance('Rehearsal', false))._id)
       await link((await createTrack('Drone B', true))._id, (await createPerformance('Open Air', true))._id)

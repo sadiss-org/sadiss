@@ -137,7 +137,7 @@ describe("editTrack when the server does not save the changes", () => {
   it("passes on the server's message for rejected changes", async () => {
     mock
       .onPost("/api/track/edit/track-1")
-      .reply(400, { error: "TTS rate must be a number from 0.2 to 1.5." })
+      .reply(400, { message: "TTS rate must be a number from 0.2 to 1.5." })
 
     expect(await failureOf()).toBe("TTS rate must be a number from 0.2 to 1.5.")
   })
