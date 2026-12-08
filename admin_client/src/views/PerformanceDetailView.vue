@@ -246,7 +246,7 @@ onMounted(async () => {
         class="list-entry first:border-t-0"
         :class="{ 'bg-secondary text-white': selectedTrackIndex === index }"
         v-for="(track, index) of tracks"
-        :key="track._id"
+        :key="track.trackPerformanceId"
         @click="handleTrackSelect(index)">
         <div class="flex gap-3">
           <!-- Drag handle -->

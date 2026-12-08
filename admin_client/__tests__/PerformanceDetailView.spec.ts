@@ -213,6 +213,51 @@ describe("PerformanceDetailView: removing a track from the performance", () => {
   })
 })
 
+describe("PerformanceDetailView: the same track twice in a performance", () => {
+  const secondCopy = {
+    ...buildTrack(),
+    trackPerformanceId: "tp-2",
+    sortOrder: 2,
+    startTime: 42,
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useUserStore().loggedInUserId = "user-1"
+    vi.mocked(getPerformanceWithTracks).mockResolvedValue({
+      _id: "performance-1",
+      name: "Test Performance",
+      creator: { _id: "user-1", username: "tester" },
+      tracks: [buildTrack(), secondCopy],
+    })
+    vi.mocked(deleteTrackFromPerformance).mockResolvedValue()
+    vi.stubGlobal("confirm", () => true)
+  })
+
+  it("shows both copies", async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.findAll(".list-entry")).toHaveLength(2)
+  })
+
+  // Each row is keyed by its place in the performance, so removing one copy
+  // removes that copy's row and leaves the other copy's row as it was.
+  it("removes the row of the copy that was removed", async () => {
+    const wrapper = await mountView()
+    const secondCopyRow = wrapper.findAll(".list-entry")[1].element
+
+    await wrapper.findAll(".list-entry .button-secondary")[0].trigger("click")
+    await flushPromises()
+
+    expect(vi.mocked(deleteTrackFromPerformance)).toHaveBeenCalledWith("tp-1")
+    const rows = wrapper.findAll(".list-entry")
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain("00.42")
+    expect(rows[0].element).toBe(secondCopyRow)
+  })
+})
+
 describe("PerformanceDetailView: removing the track the server is playing", () => {
   const secondTrack = {
     ...buildTrack(),
