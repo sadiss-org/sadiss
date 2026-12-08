@@ -61,13 +61,13 @@ router.get('/api/track/:id', getTrack)
 router.post('/api/track/delete/:id', deleteTrack)
 
 // Start track
-router.post('/api/track/start', startTrack)
+router.post('/api/track/start', validatePerformanceAccess, startTrack)
 
 // Stop track
-router.post('/api/track/stop', stopTrack)
+router.post('/api/track/stop', validatePerformanceAccess, stopTrack)
 
 // Load track for playback
-router.post('/api/track/load', handleLoadTrackForPlayback)
+router.post('/api/track/load', validatePerformanceAccess, handleLoadTrackForPlayback)
 
 // Download track
 router.get('/api/track/download/:trackId', downloadTrack)

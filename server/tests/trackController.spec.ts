@@ -1,5 +1,6 @@
-import { Track, TrackPerformance } from '../models'
-import { createTestTrack, createTestTrackPerformance } from './testUtils'
+import { SadissPerformance, Track, TrackPerformance } from '../models'
+import { createSession, getSession, startSession, stopSession } from '../services/playbackService'
+import { createTestPerformance, createTestTrack, createTestTrackPerformance } from './testUtils'
 import { generateMockId } from './testUtils'
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'fs'
@@ -698,31 +699,39 @@ describe('trackController test', () => {
 
   describe('POST /api/track/load', () => {
     it('should return 400 if no or invalid trackId provided', async () => {
-      const res = await agent.post(`/api/track/load`).send({ performanceId: generateMockId() }).expect(400)
+      const performanceId = await createTestPerformance()
+      const res = await agent.post(`/api/track/load`).send({ performanceId }).expect(400)
       expect(res.body.message).toBe('Invalid trackId provided.')
     })
 
-    it('should return 400 if no provided', async () => {
+    it('should return 400 if no performanceId provided', async () => {
       const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId() }).expect(400)
-      expect(res.body.message).toBe('Invalid performanceId provided.')
+      expect(res.body).toEqual({ error: 'Invalid input data' })
     })
 
     it('should return 400 if invalid trackId provided', async () => {
-      const res = await agent.post(`/api/track/load`).send({ trackId: 'invalidId', performanceId: generateMockId() }).expect(400)
+      const performanceId = await createTestPerformance()
+      const res = await agent.post(`/api/track/load`).send({ trackId: 'invalidId', performanceId }).expect(400)
       expect(res.body.message).toBe('Invalid trackId provided.')
     })
 
     it('should return 400 if invalid performanceId provided', async () => {
       const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId(), performanceId: 'invalidId' }).expect(400)
-      expect(res.body.message).toBe('Invalid performanceId provided.')
+      expect(res.body).toEqual({ error: 'Invalid input data' })
     })
 
     it('should return 404 if track not found', async () => {
+      const performanceId = await createTestPerformance()
+      const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId(), performanceId }).expect(404)
+      expect(res.body.message).toBe('Track not found.')
+    })
+
+    it('should return 404 if performance not found', async () => {
       const res = await agent
         .post(`/api/track/load`)
         .send({ trackId: generateMockId(), performanceId: generateMockId() })
         .expect(404)
-      expect(res.body.message).toBe('Track not found.')
+      expect(res.body).toEqual({ error: 'Performance not found' })
     })
 
     it('should return 200 and trackLengthInChunks if track found and performance activePerformance created', async () => {
@@ -745,6 +754,52 @@ describe('trackController test', () => {
       await agent.post(`/api/track/start`).send({ trackId: tracks[0]._id, performanceId }).expect(200)
       const res = await agent.post(`/api/track/start`).send({ trackId: tracks[0]._id, performanceId }).expect(200)
       expect(res.body.data).toBe('Track already running.')
+    })
+  })
+
+  describe("playback of someone else's performance", () => {
+    const unauthorized = { error: 'Unauthorized' }
+
+    /** A public performance another account created, with one track in it. */
+    const someoneElsesTrackPerformance = async () => {
+      const performance = await SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic: true })
+      const track = await createTestTrack()
+      await TrackPerformance.create({ track: track._id, performance: performance._id, sortOrder: 1, startTime: 0 })
+      return { trackId: track._id, performanceId: performance._id }
+    }
+
+    it('cannot be loaded', async () => {
+      const { trackId, performanceId } = await someoneElsesTrackPerformance()
+
+      const res = await agent.post('/api/track/load').send({ trackId, performanceId })
+
+      expect(res.status).toBe(401)
+      expect(res.body).toEqual(unauthorized)
+    })
+
+    it('cannot be started', async () => {
+      const { trackId, performanceId } = await someoneElsesTrackPerformance()
+
+      const res = await agent.post('/api/track/start').send({ trackId, performanceId })
+
+      expect(res.status).toBe(401)
+      expect(res.body).toEqual(unauthorized)
+      expect(getSession(performanceId)).toBeUndefined()
+    })
+
+    it('cannot be stopped', async () => {
+      const { trackId, performanceId } = await someoneElsesTrackPerformance()
+      startSession(await createSession(trackId, performanceId, false), Date.now() / 1000, global.testWss)
+
+      try {
+        const res = await agent.post('/api/track/stop').send({ performanceId })
+
+        expect(res.status).toBe(401)
+        expect(res.body).toEqual(unauthorized)
+        expect(getSession(performanceId)?.isRunning()).toBe(true)
+      } finally {
+        stopSession(performanceId)
+      }
     })
   })
 
