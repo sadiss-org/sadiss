@@ -1,4 +1,4 @@
-import { Request, Response } from 'express'
+import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
 import { SadissPerformance, Track } from '../models'
 import { Types } from 'mongoose'
@@ -6,7 +6,7 @@ import { isValidObjectId } from 'mongoose'
 import { setStartTime } from '../services/trackPerformanceService'
 import { InvalidInputError, ProcessingError } from '../errors'
 
-export const addTracksToPerformance = async (req: Request, res: Response) => {
+export const addTracksToPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { trackIds, performanceId } = req.body
 
@@ -24,18 +24,11 @@ export const addTracksToPerformance = async (req: Request, res: Response) => {
       return res.status(404).send({ error: 'Performance not found' })
     }
 
-    // If performance is public check if all tracks are public
-    if (performance.isPublic) {
-      const tracks = await Track.find({ _id: { $in: trackIds } })
-
-      if (tracks.length !== trackIds.length) {
-        return res.status(404).send({ error: 'One or more tracks not found' })
-      }
-
-      const privateTrack = tracks.find((track) => !track.isPublic)
-      if (privateTrack) {
-        return res.status(400).send({ message: 'Cannot add private track to public performance' })
-      }
+    // The same track may be added more than once, so each id counts once.
+    const distinctTrackIds = new Set(trackIds.map(String))
+    const tracksFound = await Track.countDocuments({ _id: { $in: [...distinctTrackIds] }, deleted: { $ne: true } })
+    if (tracksFound !== distinctTrackIds.size) {
+      return res.status(404).send({ error: 'One or more tracks not found' })
     }
 
     const trackPerformancesCount = await TrackPerformance.countDocuments({ performance: performanceId })
@@ -56,7 +49,7 @@ export const addTracksToPerformance = async (req: Request, res: Response) => {
     })
     res.status(201).send({ trackPerformances: sanitizedDocuments })
   } catch (error) {
-    res.status(500).send({ error: 'Server error' })
+    next(error)
   }
 }
 

@@ -1,9 +1,13 @@
 import { Request, Response, NextFunction } from 'express'
+import mongoose from 'mongoose'
 import { InvalidInputError, NotFoundError, ProcessingError } from '../errors'
+import { refusesValue, validationMessage } from '../errors/validationMessage'
 
 export const errorHandler = (error: any, req: Request, res: Response, next: NextFunction) => {
   if (error instanceof InvalidInputError) {
     return res.status(400).json({ message: error.message })
+  } else if (error instanceof mongoose.Error.ValidationError && refusesValue(error)) {
+    return res.status(400).json({ message: validationMessage(error) })
   } else if (error instanceof NotFoundError) {
     return res.status(404).json({ message: error.message })
   } else if (error instanceof ProcessingError) {
