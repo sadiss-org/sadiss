@@ -1,20 +1,15 @@
 import { InvalidInputError } from '../errors'
-import { TrackPerformance } from '../models'
+import { TrackDocument, TrackPerformanceDocument } from '../types'
 
-export async function setStartTime(trackPerformanceId: string, startTime: number) {
+/** Sets where in its track a track performance starts, in chunks, and saves it. */
+export async function setStartTime(trackPerformance: TrackPerformanceDocument, startTime: number) {
   if (startTime < 0) {
     throw new InvalidInputError('startTime cannot be less than 0')
   }
 
-  const trackPerformance = await TrackPerformance.findById(trackPerformanceId).populate('track')
+  const { track } = await trackPerformance.populate<{ track: TrackDocument }>('track')
 
-  if (!trackPerformance) {
-    throw new InvalidInputError('trackPerformanceId does not exist')
-  }
-
-  const trackLengthInChunks = trackPerformance.track.trackLengthInChunks
-
-  if (trackLengthInChunks < startTime) {
+  if (track.trackLengthInChunks < startTime) {
     throw new InvalidInputError('startTime cannot be greater than track length')
   }
 

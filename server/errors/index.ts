@@ -1,6 +1,7 @@
+import { ConflictError } from './ConflictError'
 import { ForbiddenError } from './ForbiddenError'
 import { InvalidInputError } from './InvalidInputError'
 import { NotFoundError } from './NotFoundError'
 import { ProcessingError } from './ProcessingError'
 
-export { ForbiddenError, InvalidInputError, NotFoundError, ProcessingError }
+export { ConflictError, ForbiddenError, InvalidInputError, NotFoundError, ProcessingError }

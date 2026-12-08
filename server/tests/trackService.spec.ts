@@ -1,3 +1,4 @@
+import { Track } from '../models'
 import { getTrackDataForDownload, loadTrackForPlayback } from '../services/trackService'
 import { createTestTrack, createTestTrackPerformance } from './testUtils'
 import { Types } from 'mongoose'
@@ -27,11 +28,11 @@ describe('trackService', () => {
   describe('loadTrackForPlayback', () => {
     it('reports the track length without starting playback', async () => {
       const { tracks, performanceId } = await createTestTrackPerformance()
-      const track = tracks[0]
+      const track = await Track.findById(tracks[0]._id)
 
       expect(getSession(performanceId)).toBeUndefined()
 
-      const result = await loadTrackForPlayback(track._id, performanceId)
+      const result = await loadTrackForPlayback(track!)
 
       expect(result.trackLengthInChunks).toBeGreaterThan(0)
       // Loading prepares nothing that playback later depends on.

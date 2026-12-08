@@ -1,6 +1,7 @@
 import mongoose, { Model } from 'mongoose'
 import { InvalidInputError } from '../errors'
 import { SadissPerformanceDocument, TrackDocument, TrackPerformanceDocument, UserDocument } from '../types'
+import { notDeleted } from './softDelete'
 
 /*
  * A public performance may hold only public tracks.
@@ -22,8 +23,6 @@ import { SadissPerformanceDocument, TrackDocument, TrackPerformanceDocument, Use
  */
 
 const rule = 'A public performance can hold only public tracks'
-
-const notDeleted = { deleted: { $ne: true } }
 
 type Owner = Pick<UserDocument, 'username'> | null
 

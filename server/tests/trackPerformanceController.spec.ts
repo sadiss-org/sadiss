@@ -469,6 +469,105 @@ describe('trackPerformanceController test', () => {
         .expect(400)
     })
   })
+
+  describe('a track removed from a performance of ones own', () => {
+    const removed = async () => {
+      const { trackPerformances } = await createTestTrackPerformance()
+      const trackPerformance = trackPerformances[0]
+      await TrackPerformance.updateOne({ _id: trackPerformance._id }, { deleted: true })
+      return trackPerformance
+    }
+
+    it('cannot have its start time set: 404', async () => {
+      const { _id: trackPerformanceId } = await removed()
+
+      const res = await agent.post('/api/track-performance/set-start-time').send({ trackPerformanceId, startTime: 1 })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'Track performance not found.' })
+      expect((await TrackPerformance.findById(trackPerformanceId))!.startTime).toBe(0)
+    })
+
+    it('cannot be removed again: 404', async () => {
+      const { _id: trackPerformanceId } = await removed()
+
+      const res = await agent.post('/api/track-performance/delete').send({ trackPerformanceId })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'Track performance not found.' })
+    })
+
+    it('cannot be reordered: 404', async () => {
+      const { _id: trackPerformanceId, sortOrder } = await removed()
+
+      const res = await agent
+        .post('/api/track-performance/update-order')
+        .send({ trackPerformances: [{ trackPerformanceId, sortOrder: sortOrder + 5 }] })
+
+      expect(res.status).toBe(404)
+      expect((await TrackPerformance.findById(trackPerformanceId))!.sortOrder).toBe(sortOrder)
+    })
+  })
+
+  describe('reordering with an entry that is not valid', () => {
+    it.each([
+      ['a sortOrder that is not a number', 'abc'],
+      ['a sortOrder of 0', 0],
+      ['no sortOrder', undefined]
+    ])('answers 400 for %s and saves none of the entries', async (_, badSortOrder) => {
+      const { trackPerformances } = await createTestTrackPerformance(2)
+      const [first, second] = trackPerformances
+
+      const res = await agent.post('/api/track-performance/update-order').send({
+        trackPerformances: [
+          { trackPerformanceId: first._id, sortOrder: 9 },
+          { trackPerformanceId: second._id, sortOrder: badSortOrder }
+        ]
+      })
+
+      expect(res.status).toBe(400)
+      expect(res.body.message).toBeTruthy()
+      expect((await TrackPerformance.findById(first._id))!.sortOrder).toBe(first.sortOrder)
+    })
+
+    it('answers 400 when the list is missing', async () => {
+      const res = await agent.post('/api/track-performance/update-order').send({})
+
+      expect(res.status).toBe(400)
+      expect(res.body.message).toBeTruthy()
+    })
+  })
+
+  describe('removing the track that is playing', () => {
+    it('answers 409 while it plays and removes nothing, and removes it once playback stopped', async () => {
+      const { tracks, performanceId, trackPerformances } = await createTestTrackPerformance()
+      const trackPerformanceId = trackPerformances[0]._id
+      await agent.post('/api/track/start').send({ trackId: tracks[0]._id, performanceId }).expect(200)
+
+      try {
+        const res = await agent.post('/api/track-performance/delete').send({ trackPerformanceId })
+
+        expect(res.status).toBe(409)
+        expect(res.body).toEqual({ message: 'Stop playback before removing this track.' })
+        expect((await TrackPerformance.findById(trackPerformanceId))!.deleted).toBeUndefined()
+      } finally {
+        await agent.post('/api/track/stop').send({ performanceId }).expect(200)
+      }
+
+      await agent.post('/api/track-performance/delete').send({ trackPerformanceId }).expect(200)
+    })
+
+    it('does not stop another track of the performance from being removed', async () => {
+      const { tracks, performanceId, trackPerformances } = await createTestTrackPerformance(2)
+      await agent.post('/api/track/start').send({ trackId: tracks[0]._id, performanceId }).expect(200)
+
+      try {
+        await agent.post('/api/track-performance/delete').send({ trackPerformanceId: trackPerformances[1]._id }).expect(200)
+      } finally {
+        await agent.post('/api/track/stop').send({ performanceId }).expect(200)
+      }
+    })
+  })
 })
 
 export {}

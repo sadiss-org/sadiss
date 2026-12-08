@@ -6,11 +6,12 @@ type File = Express.Multer.File
 import { chunk } from '../tools'
 import { convertSrtToJson } from '../tools/convertSrtToJson'
 import mongoose from 'mongoose'
-import { requireObjectId } from '../lib/objectId'
 import { TtsJson } from '../types'
 import { trackSchema } from '../models/track'
-import { performanceToChange, trackToChange, trackToSee } from '../services/access'
+import { performanceToChange, trackToChange, trackToPlay, trackToSee } from '../services/access'
 import { TrackPerformance } from '../models'
+import { softDelete } from '../models/softDelete'
+import { LOGIN_COOKIE } from '../services/authService'
 import { createSession, startSession, stopSession } from '../services/playbackService'
 import path from 'path'
 import fs from 'fs'
@@ -39,10 +40,10 @@ export const handleLoadTrackForPlayback = async (req: Request, res: Response, ne
   const { trackId, performanceId } = req.body
 
   try {
-    const track = requireObjectId(trackId, 'trackId')
     const performance = await performanceToChange(performanceId, req.user!._id)
+    const { track } = await trackToPlay(trackId, performance._id)
 
-    const result = await loadTrackForPlayback(track, performance._id)
+    const result = await loadTrackForPlayback(track)
 
     return res.status(200).json(result)
   } catch (error) {
@@ -59,10 +60,9 @@ export const startTrack = async (req: Request, res: Response, next: NextFunction
   const startTime = Date.now() / 1000
 
   try {
-    const track = requireObjectId(trackId, 'trackId')
     const performance = await performanceToChange(performanceId, req.user!._id)
 
-    const session = await createSession(track, performance._id, Boolean(loop))
+    const session = await createSession(performance._id, await trackToPlay(trackId, performance._id), Boolean(loop))
 
     const trackStarted = startSession(session, startTime, req.wss)
     if (trackStarted) {
@@ -79,20 +79,10 @@ export const deleteTrack = async (req: Request, res: Response, next: NextFunctio
   try {
     const track = await trackToChange(req.params.id, req.user!._id)
 
-    // Soft delete TrackPerformances, if any
-    const trackPerformances = await TrackPerformance.find({ track })
-    for (const trackPerformance of trackPerformances) {
-      trackPerformance.deleted = true
-      trackPerformance.deletedAt = new Date()
-      trackPerformance.deletedBy = req.user!._id
-      await trackPerformance.save()
+    for (const trackPerformance of await TrackPerformance.find({ track })) {
+      await softDelete(trackPerformance, req.user!._id)
     }
-
-    // Soft delete track
-    track.deleted = true
-    track.deletedAt = new Date()
-    track.deletedBy = req.user!._id
-    await track.save()
+    await softDelete(track, req.user!._id)
 
     res.status(200).json({ message: 'Track deleted' })
   } catch (error) {
@@ -100,12 +90,12 @@ export const deleteTrack = async (req: Request, res: Response, next: NextFunctio
   }
 }
 
-export const getTracks = async (req: Request, res: Response) => {
+export const getTracks = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const allTracks = await tracksVisibleTo(req.user!._id)
     res.json({ tracks: allTracks })
-  } catch (err) {
-    res.status(500).json({ Error: 'Failed fetching tracks.' })
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -405,7 +395,10 @@ export const downloadTrack = async (req: Request, res: Response, next: NextFunct
     res.download(zipFilePath, (err) => {
       if (err) {
         logger.error('Failed downloading track with:', err)
-        res.status(500).send({ error: 'Failed downloading track.' })
+        // Once the file has started to go out, the answer can no longer be changed.
+        if (!res.headersSent) {
+          next(err)
+        }
       }
     })
 
@@ -451,7 +444,7 @@ export const uploadZip = async (req: Request, res: Response, next: NextFunction)
       extractPath,
       process.env.API_BASE_URL + '/api/track/create',
       // The login cookie authenticateToken has already checked, so the upload is made as the caller.
-      `jwt=${req.cookies.jwt}`
+      `${LOGIN_COOKIE}=${req.cookies[LOGIN_COOKIE]}`
     )
 
     if (uploadSuccessful) {

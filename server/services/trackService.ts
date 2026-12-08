@@ -1,5 +1,4 @@
 import { Types } from 'mongoose'
-import { NotFoundError } from '../errors/NotFoundError'
 import { Track } from '../models'
 import { trackToSee, visibleTo } from './access'
 import { readAndParseChunkFile } from './fileService'
@@ -13,8 +12,6 @@ import { TrackDocument } from '../types'
 import { partialFilePartName, ttsFilePartName } from '../types/UploadPartName'
 import FormData from 'form-data'
 import axios from 'axios'
-import { trackRepository } from '../repositories/TrackRepository'
-import { trackPerformanceRepository } from '../repositories/TrackPerformanceRepository'
 
 /** Every track the account may see, with its creator's username. */
 export async function tracksVisibleTo(userId: Types.ObjectId) {
@@ -31,17 +28,7 @@ export async function tracksVisibleTo(userId: Types.ObjectId) {
  * admin interface can show a duration and a later start does not wait on disk.
  * This carries no playback state: what is played is decided when playback starts.
  */
-export async function loadTrackForPlayback(trackId: Types.ObjectId, performanceId: Types.ObjectId) {
-  const track = await trackRepository.findById(trackId)
-  if (!track) {
-    throw new NotFoundError('Track not found.')
-  }
-
-  const trackPerformance = await trackPerformanceRepository.findByTrackAndPerformance(trackId, performanceId)
-  if (!trackPerformance) {
-    throw new NotFoundError('Track performance not found.')
-  }
-
+export async function loadTrackForPlayback(track: TrackDocument) {
   const frames = await getFrames(track)
 
   return { trackLengthInChunks: frames.length }

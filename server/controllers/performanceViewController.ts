@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
 import { User } from '../models/user'
+import { notDeleted } from '../models/softDelete'
 import { performanceToSee } from '../services/access'
 
 export const getPerformanceWithTracks = async (req: Request, res: Response, next: NextFunction) => {
@@ -9,7 +10,7 @@ export const getPerformanceWithTracks = async (req: Request, res: Response, next
     const creator = await User.findById(performance.creator, 'username -_id').lean()
 
     const trackPerformances = await TrackPerformance.find(
-      { performance: performance._id, deleted: { $ne: true } },
+      { performance: performance._id, ...notDeleted },
       'track _id sortOrder startTime'
     )
       .populate('track', 'name notes mode waveform ttsRate creator isPublic partialFile ttsFiles chunkFileName partialsCount')

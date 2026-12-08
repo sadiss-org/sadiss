@@ -88,7 +88,7 @@ describe('performanceController test', () => {
       const res = await agent.post('/api/performance/create').send({})
 
       expect(res.status).toBe(400)
-      expect(res.body).toEqual({ error: 'Invalid performance data' })
+      expect(res.body).toEqual({ message: 'Performance name is required.' })
     })
 
     it('should save a new performance to the database and return the saved data', async () => {
@@ -288,6 +288,28 @@ describe('performanceController test', () => {
       expect(res.status).toBe(status)
       expect(res.body).toEqual(body)
       expect((await SadissPerformance.findById(_id))!.deleted).toBeUndefined()
+    })
+  })
+
+  describe('a failure while reading or saving performances', () => {
+    it('answers 500 with a message when listing performances', async () => {
+      vi.spyOn(SadissPerformance, 'find').mockImplementationOnce(() => {
+        throw new Error('Server error')
+      })
+
+      const res = await agent.get('/api/performances').expect(500)
+
+      expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
+    })
+
+    it('answers 500 with a message when listing own performances', async () => {
+      vi.spyOn(SadissPerformance, 'find').mockImplementationOnce(() => {
+        throw new Error('Server error')
+      })
+
+      const res = await agent.get('/api/own-performances').expect(500)
+
+      expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
     })
   })
 })

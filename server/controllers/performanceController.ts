@@ -3,9 +3,10 @@ import { SadissPerformance } from '../models/sadissPerformance'
 import { performanceToChange, performanceToSee, visibleTo } from '../services/access'
 import { User } from '../models/user'
 import { TrackPerformance } from '../models'
+import { notDeleted, softDelete } from '../models/softDelete'
 
 // Get all performances that are public or owned by the user
-export const getPerformances = async (req: Request, res: Response) => {
+export const getPerformances = async (req: Request, res: Response, next: NextFunction) => {
   interface PerformanceWithTrackCount {
     _id: string
     name: string
@@ -27,7 +28,7 @@ export const getPerformances = async (req: Request, res: Response) => {
 
     const trackCounts = await TrackPerformance.aggregate([
       {
-        $match: { performance: { $in: performanceIds }, deleted: { $ne: true } }
+        $match: { performance: { $in: performanceIds }, ...notDeleted }
       },
       {
         $group: {
@@ -49,22 +50,22 @@ export const getPerformances = async (req: Request, res: Response) => {
     }
 
     res.json({ performances })
-  } catch (err) {
-    res.status(500).json({ Error: 'Failed fetching performances.' })
+  } catch (error) {
+    next(error)
   }
 }
 
 // Get performances owned by requesting user
-export const getOwnPerformances = async (req: Request, res: Response) => {
+export const getOwnPerformances = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const performances = await SadissPerformance.find(
-      { creator: req.user?._id, deleted: { $ne: true } },
+      { creator: req.user!._id, ...notDeleted },
       '_id name creator isPublic'
     ).populate('creator', 'username')
 
     res.json({ performances })
-  } catch (err) {
-    res.status(500).json({ Error: 'Failed fetching performances.' })
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -86,25 +87,16 @@ export const getPerformance = async (req: Request, res: Response, next: NextFunc
   }
 }
 
-export const createPerformance = async (req: Request, res: Response) => {
+export const createPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { name, isPublic } = req.body
 
-    if (!name) {
-      return res.status(400).json({ error: 'Invalid performance data' })
-    }
+    // The performance model refuses a missing name.
+    const performance = await new SadissPerformance({ name, isPublic: !!isPublic, creator: req.user!._id }).save()
 
-    // Save new performance to database
-    const performance = new SadissPerformance({ name, isPublic: !!isPublic, creator: req.user?._id })
-    performance.save((err) => {
-      if (err) {
-        res.status(500).send(err)
-      } else {
-        res.status(201).json(performance)
-      }
-    })
+    res.status(201).json(performance)
   } catch (error) {
-    res.status(500).json({ error: 'Server error' })
+    next(error)
   }
 }
 
@@ -112,20 +104,10 @@ export const deletePerformance = async (req: Request, res: Response, next: NextF
   try {
     const performance = await performanceToChange(req.params.id, req.user!._id)
 
-    // Soft delete trackperformances
-    const trackPerformances = await TrackPerformance.find({ performance: performance._id })
-    for (const trackPerformance of trackPerformances) {
-      trackPerformance.deleted = true
-      trackPerformance.deletedAt = new Date()
-      trackPerformance.deletedBy = req.user!._id
-      await trackPerformance.save()
+    for (const trackPerformance of await TrackPerformance.find({ performance: performance._id })) {
+      await softDelete(trackPerformance, req.user!._id)
     }
-
-    // Soft delete performance
-    performance.deleted = true
-    performance.deletedAt = new Date()
-    performance.deletedBy = req.user!._id
-    await performance.save()
+    await softDelete(performance, req.user!._id)
 
     res.status(200).json({ message: 'Performance deleted' })
   } catch (error) {

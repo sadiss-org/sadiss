@@ -1,5 +1,6 @@
 import { SadissPerformance, Track, TrackPerformance } from '../models'
 import { createSession, getSession, startSession, stopSession } from '../services/playbackService'
+import { trackToPlay } from '../services/access'
 import { createTestPerformance, createTestTrack, createTestTrackPerformance } from './testUtils'
 import { User } from '../models/user'
 import { generateMockId } from './testUtils'
@@ -845,7 +846,7 @@ describe('trackController test', () => {
     it('should return 404 if track not found', async () => {
       const performanceId = await createTestPerformance()
       const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId(), performanceId }).expect(404)
-      expect(res.body.message).toBe('Track not found.')
+      expect(res.body.message).toBe('Track not found in this performance.')
     })
 
     it('should return 404 if performance not found', async () => {
@@ -914,7 +915,11 @@ describe('trackController test', () => {
 
     it(`cannot be stopped: ${status}`, async () => {
       const { trackId, performanceId } = await someoneElsesTrackPerformance()
-      startSession(await createSession(trackId, performanceId, false), Date.now() / 1000, global.testWss)
+      startSession(
+        await createSession(performanceId, await trackToPlay(trackId, performanceId), false),
+        Date.now() / 1000,
+        global.testWss
+      )
 
       try {
         const res = await agent.post('/api/track/stop').send({ performanceId })
@@ -1005,6 +1010,48 @@ describe('trackController test', () => {
     it('should return 400 if no file provided', async () => {
       const res = await agent.post('/api/track/upload-zip').expect(400)
       expect(res.body).toEqual({ message: 'No file uploaded.' })
+    })
+  })
+
+  describe('playback of a track that is no longer in the performance', () => {
+    it.each([
+      [
+        'removed from the performance',
+        async (trackPerformanceId: unknown) => {
+          await TrackPerformance.updateOne({ _id: trackPerformanceId }, { deleted: true })
+        }
+      ],
+      [
+        'deleted',
+        async (_: unknown, trackId: unknown) => {
+          await Track.updateOne({ _id: trackId }, { deleted: true })
+        }
+      ]
+    ])('cannot be loaded or started once it is %s: 404', async (_, remove) => {
+      const { tracks, performanceId, trackPerformances } = await createTestTrackPerformance()
+      const trackId = tracks[0]._id
+      await remove(trackPerformances[0]._id, trackId)
+
+      const load = await agent.post('/api/track/load').send({ trackId, performanceId })
+      const start = await agent.post('/api/track/start').send({ trackId, performanceId })
+
+      expect(load.status).toBe(404)
+      expect(load.body).toEqual({ message: 'Track not found in this performance.' })
+      expect(start.status).toBe(404)
+      expect(start.body).toEqual({ message: 'Track not found in this performance.' })
+      expect(getSession(performanceId)).toBeUndefined()
+    })
+  })
+
+  describe('a failure while listing tracks', () => {
+    it('answers 500 with a message', async () => {
+      vi.spyOn(Track, 'find').mockImplementationOnce(() => {
+        throw new Error('Server error')
+      })
+
+      const res = await agent.get('/api/tracks').expect(500)
+
+      expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
     })
   })
 })

@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import mongoose from 'mongoose'
-import { ForbiddenError, InvalidInputError, NotFoundError, ProcessingError } from '../errors'
+import { ConflictError, ForbiddenError, InvalidInputError, NotFoundError, ProcessingError } from '../errors'
 import { refusesValue, validationMessage } from '../errors/validationMessage'
 
 export const errorHandler = (error: any, req: Request, res: Response, next: NextFunction) => {
@@ -10,6 +10,8 @@ export const errorHandler = (error: any, req: Request, res: Response, next: Next
     return res.status(400).json({ message: validationMessage(error) })
   } else if (error instanceof ForbiddenError) {
     return res.status(403).json({ message: error.message })
+  } else if (error instanceof ConflictError) {
+    return res.status(409).json({ message: error.message })
   } else if (error instanceof NotFoundError) {
     return res.status(404).json({ message: error.message })
   } else if (error instanceof ProcessingError) {

@@ -10,7 +10,7 @@ import fs from 'fs'
 import { logger } from './tools'
 import { errorHandler } from './middlewares/errorHandler'
 import { readAndParseChunkFile } from './services/fileService'
-import { ProcessingError } from './errors'
+import { NotFoundError, ProcessingError } from './errors'
 import { Track } from './models'
 import { SadissWebSocketServer } from './lib/SadissWebsocket'
 import router from './routes/routes'
@@ -91,8 +91,10 @@ app.use((req, res, next) => {
   req.wss = wss
   next()
 })
-app.use('/', router).use(errorHandler)
-app.use((req, res) => res.status(404))
+app
+  .use('/', router)
+  .use((req, res, next) => next(new NotFoundError('Not found.')))
+  .use(errorHandler)
 
 // IIFE to make sure all tracks have set trackLengthInChunks
 ;(async () => {

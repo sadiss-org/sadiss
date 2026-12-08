@@ -1,27 +1,18 @@
 import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
-import { Track } from '../models'
-import { requireObjectId } from '../lib/objectId'
+import { softDelete } from '../models/softDelete'
 import { setStartTime } from '../services/trackPerformanceService'
-import { performanceToChange, trackPerformanceToChange, visibleTo } from '../services/access'
-import { InvalidInputError, NotFoundError } from '../errors'
+import { isPlaying } from '../services/playbackService'
+import { performanceToChange, trackPerformanceToChange, tracksToSee } from '../services/access'
+import { requireObjectId } from '../lib/objectId'
+import { ConflictError, InvalidInputError } from '../errors'
 
 export const addTracksToPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { trackIds, performanceId } = req.body
 
     const performance = await performanceToChange(performanceId, req.user!._id)
-
-    if (!Array.isArray(trackIds) || !trackIds.length) {
-      throw new InvalidInputError('Please provide at least one track')
-    }
-
-    // The same track may be added more than once, so each id counts once.
-    const distinctTrackIds = new Set(trackIds.map((trackId: unknown) => String(requireObjectId(trackId, 'trackId'))))
-    const tracks = await Track.find({ _id: { $in: [...distinctTrackIds] }, ...visibleTo(req.user!._id) })
-    if (tracks.length !== distinctTrackIds.size) {
-      throw new NotFoundError('One or more tracks not found')
-    }
+    await tracksToSee(trackIds, req.user!._id)
 
     const trackPerformancesCount = await TrackPerformance.countDocuments({ performance: performance._id })
     let sortOrder = trackPerformancesCount + 1
@@ -45,21 +36,29 @@ export const addTracksToPerformance = async (req: Request, res: Response, next: 
   }
 }
 
+/** A sortOrder is a whole number from 1 up. */
+const isSortOrder = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1
+
 export const updateTrackPerformanceOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { trackPerformances }: { trackPerformances: unknown } = req.body
 
     if (!Array.isArray(trackPerformances)) {
-      throw new InvalidInputError('Invalid input data')
+      throw new InvalidInputError('Please provide the list of track performances to reorder.')
     }
 
-    // Every entry is checked before any is written, so a request that may not
-    // change one of them changes none.
-    const changes = []
-    for (const { trackPerformanceId, sortOrder } of trackPerformances) {
-      if (!sortOrder) {
-        throw new InvalidInputError('Invalid input data')
+    // The whole list is read and checked before anything is written, so a
+    // request with one entry that is invalid or may not be changed changes nothing.
+    const entries = trackPerformances.map((entry: { trackPerformanceId?: unknown; sortOrder?: unknown } | null) => {
+      const sortOrder = entry?.sortOrder
+      if (!isSortOrder(sortOrder)) {
+        throw new InvalidInputError('Each sortOrder must be a whole number from 1 up.')
       }
+      return { trackPerformanceId: requireObjectId(entry?.trackPerformanceId, 'trackPerformanceId'), sortOrder }
+    })
+
+    const changes = []
+    for (const { trackPerformanceId, sortOrder } of entries) {
       changes.push({ trackPerformance: await trackPerformanceToChange(trackPerformanceId, req.user!._id), sortOrder })
     }
 
@@ -78,11 +77,13 @@ export const deleteTrackFromPerformance = async (req: Request, res: Response, ne
   try {
     const trackPerformance = await trackPerformanceToChange(req.body.trackPerformanceId, req.user!._id)
 
-    // Soft delete the TrackPerformance record
-    trackPerformance.deleted = true
-    trackPerformance.deletedAt = new Date()
-    trackPerformance.deletedBy = req.user!._id
-    await trackPerformance.save()
+    // Removing the track that plays would leave the performance playing a track
+    // the admin no longer lists, with nothing to stop it from.
+    if (isPlaying(String(trackPerformance.performance), String(trackPerformance.track))) {
+      throw new ConflictError('Stop playback before removing this track.')
+    }
+
+    await softDelete(trackPerformance, req.user!._id)
 
     res.status(200).send({ message: 'Track performance deleted' })
   } catch (error) {
@@ -94,7 +95,7 @@ export const updateStartTime = async (req: Request, res: Response, next: NextFun
   try {
     const { trackPerformanceId, startTime } = req.body
 
-    await trackPerformanceToChange(trackPerformanceId, req.user!._id)
+    const trackPerformance = await trackPerformanceToChange(trackPerformanceId, req.user!._id)
 
     // Note: a plain falsiness check would reject 0, which is the value that
     // clears a start time. Negative values are rejected by setStartTime.
@@ -102,38 +103,8 @@ export const updateStartTime = async (req: Request, res: Response, next: NextFun
       throw new InvalidInputError('Please provide a valid startTime')
     }
 
-    const trackPerformance = await setStartTime(trackPerformanceId, startTime)
-
-    res.status(200).send({ message: 'Start time updated', trackPerformance })
+    res.status(200).send({ message: 'Start time updated', trackPerformance: await setStartTime(trackPerformance, startTime) })
   } catch (error) {
     next(error)
   }
 }
-
-// Currently unused?
-// exports.getTracksOfPerformance = async (req: Request, res: Response) => {
-//   try {
-//     const { id } = req.params
-
-//     // Check if the provided ID is valid
-//     if (!id) {
-//       return res.status(400).json({ error: 'Invalid input data' })
-//     }
-
-//     // Find all TrackPerformance records with the provided performanceId
-//     const trackPerformances = await TrackPerformance.find({ performanceId: id })
-
-//     // If no TrackPerformance records were found, return an error
-//     if (!trackPerformances) {
-//       return res.status(404).json({ error: 'No tracks found' })
-//     }
-
-//     // Get the tracks of the found TrackPerformance records
-//     const tracks = trackPerformances.map((trackPerformance) => trackPerformance.track)
-
-//     // Return the found TrackPerformance records
-//     res.status(200).json({ tracks })
-//   } catch (error) {
-//     res.status(500).json({ error: 'Server error' })
-//   }
-// }
