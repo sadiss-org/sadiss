@@ -548,7 +548,7 @@ describe('trackPerformanceController test', () => {
         const res = await agent.post('/api/track-performance/delete').send({ trackPerformanceId })
 
         expect(res.status).toBe(409)
-        expect(res.body).toEqual({ message: 'Stop playback before removing this track.' })
+        expect(res.body).toEqual({ message: 'A performance is playing this track. Try again once it has stopped.' })
         expect((await TrackPerformance.findById(trackPerformanceId))!.deleted).toBeUndefined()
       } finally {
         await agent.post('/api/track/stop').send({ performanceId }).expect(200)

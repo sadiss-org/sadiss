@@ -322,7 +322,7 @@ describe('performanceController test', () => {
         const res = await agent.post(`/api/performance/delete/${performanceId}`)
 
         expect(res.status).toBe(409)
-        expect(res.body).toEqual({ message: 'Stop playback before deleting this performance.' })
+        expect(res.body).toEqual({ message: 'This performance is playing. Stop playback before deleting it.' })
         expect((await SadissPerformance.findById(performanceId))!.deleted).toBeUndefined()
         expect((await TrackPerformance.findById(trackPerformances[0]._id))!.deleted).toBeUndefined()
       } finally {

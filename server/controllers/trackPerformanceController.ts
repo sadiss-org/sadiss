@@ -1,7 +1,7 @@
 import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
 import { setStartTime } from '../services/trackPerformanceService'
-import { removeWithLinks } from '../services/removal'
+import { TRACK_PLAYING, removeWithLinks } from '../services/removal'
 import { performanceToChange, requireTracksToSee, trackPerformanceToChange } from '../services/access'
 import { requireObjectId } from '../lib/objectId'
 import { InvalidInputError } from '../errors'
@@ -81,7 +81,7 @@ export const deleteTrackFromPerformance = async (req: Request, res: Response, ne
   try {
     const trackPerformance = await trackPerformanceToChange(req.body.trackPerformanceId, req.user!._id)
 
-    await removeWithLinks({ links: { _id: trackPerformance._id }, userId: req.user!._id, action: 'removing this track' })
+    await removeWithLinks({ links: { _id: trackPerformance._id }, userId: req.user!._id, refusal: TRACK_PLAYING })
 
     res.status(200).send({ message: 'Track performance deleted' })
   } catch (error) {

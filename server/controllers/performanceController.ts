@@ -4,7 +4,7 @@ import { performanceToChange, performanceToSee, visibleTo } from '../services/ac
 import { User } from '../models/user'
 import { TrackPerformance } from '../models'
 import { notDeleted } from '../models/softDelete'
-import { removeWithLinks } from '../services/removal'
+import { PERFORMANCE_PLAYING, removeWithLinks } from '../services/removal'
 
 // Get all performances that are public or owned by the user
 export const getPerformances = async (req: Request, res: Response, next: NextFunction) => {
@@ -109,7 +109,7 @@ export const deletePerformance = async (req: Request, res: Response, next: NextF
       links: { performance: performance._id },
       record: performance,
       userId: req.user!._id,
-      action: 'deleting this performance'
+      refusal: PERFORMANCE_PLAYING
     })
 
     res.status(200).json({ message: 'Performance deleted' })

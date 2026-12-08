@@ -9,7 +9,7 @@ import mongoose from 'mongoose'
 import { TtsJson } from '../types'
 import { trackSchema } from '../models/track'
 import { performanceToChange, trackToChange, trackToPlay, trackToSee } from '../services/access'
-import { removeWithLinks } from '../services/removal'
+import { TRACK_PLAYING, removeWithLinks } from '../services/removal'
 import { LOGIN_COOKIE } from '../services/authService'
 import { createSession, startSession, stopSession } from '../services/playbackService'
 import path from 'path'
@@ -77,7 +77,7 @@ export const deleteTrack = async (req: Request, res: Response, next: NextFunctio
   try {
     const track = await trackToChange(req.params.id, req.user!._id)
 
-    await removeWithLinks({ links: { track: track._id }, record: track, userId: req.user!._id, action: 'deleting this track' })
+    await removeWithLinks({ links: { track: track._id }, record: track, userId: req.user!._id, refusal: TRACK_PLAYING })
 
     res.status(200).json({ message: 'Track deleted' })
   } catch (error) {

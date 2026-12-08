@@ -1072,7 +1072,7 @@ describe('trackController test', () => {
         const res = await agent.post(`/api/track/delete/${trackId}`)
 
         expect(res.status).toBe(409)
-        expect(res.body).toEqual({ message: 'Stop playback before deleting this track.' })
+        expect(res.body).toEqual({ message: 'A performance is playing this track. Try again once it has stopped.' })
         expect((await Track.findById(trackId))!.deleted).toBeUndefined()
         expect((await TrackPerformance.findById(trackPerformances[0]._id))!.deleted).toBeUndefined()
       } finally {
@@ -1080,6 +1080,35 @@ describe('trackController test', () => {
       }
 
       await agent.post(`/api/track/delete/${trackId}`).expect(200)
+    })
+
+    it("answers 409 in words that fit its creator while someone else's performance plays it", async () => {
+      const { _id: trackId } = await createTestTrack()
+      const performance = await SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic: true })
+      await TrackPerformance.create({ track: trackId, performance: performance._id, sortOrder: 1, startTime: 0 })
+      // Started directly: through the API only the performance's creator may start it.
+      startSession(
+        await createSession(
+          performance._id,
+          {
+            track: (await Track.findById(trackId))!,
+            trackPerformance: (await TrackPerformance.findOne({ track: trackId, performance: performance._id }))!
+          },
+          false
+        ),
+        Date.now() / 1000,
+        global.testWss
+      )
+
+      try {
+        const res = await agent.post(`/api/track/delete/${trackId}`)
+
+        expect(res.status).toBe(409)
+        expect(res.body).toEqual({ message: 'A performance is playing this track. Try again once it has stopped.' })
+        expect((await Track.findById(trackId))!.deleted).toBeUndefined()
+      } finally {
+        stopSession(performance._id)
+      }
     })
 
     it('keeps when and by whom it was already removed from a performance', async () => {
