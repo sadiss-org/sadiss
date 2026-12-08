@@ -26,6 +26,7 @@ import { useI18n } from "vue-i18n"
 import { useAdminInfo } from "../composables/useAdminInfo"
 import { voiceCounts } from "../utils/voiceCounts"
 import { useElementSize } from "@vueuse/core"
+import { isOwnedByMe } from "../utils/ownership"
 
 const { t } = useI18n()
 
@@ -37,6 +38,11 @@ const header = useTemplateRef<HTMLDivElement>("header")
 const { height: headerHeight } = useElementSize(header)
 
 const performance: Ref<SadissPerformance | null> = ref(null)
+
+// Only the creator may change the performance; everyone else sees it read-only.
+const isMine = computed(
+  () => !!performance.value && isOwnedByMe(performance.value)
+)
 const tracks: Ref<Track[] | null> = ref(null)
 
 const selectedTrackIndex = ref(-1)
@@ -219,7 +225,7 @@ onMounted(async () => {
         @click="handleTrackSelect(index)">
         <div class="flex gap-3">
           <!-- Drag handle -->
-          <div class="cursor-grab">
+          <div v-if="isMine" class="cursor-grab">
             <span class="drag-handle text-2xl">☰</span>
           </div>
 
@@ -232,14 +238,17 @@ onMounted(async () => {
 
             <div class="flex gap-3">
               <!-- Start time -->
-              <button class="icon-and-label" @click="showModalSetStartTime()">
+              <component
+                :is="isMine ? 'button' : 'div'"
+                class="icon-and-label"
+                @click="isMine && showModalSetStartTime()">
                 <ClockIcon
                   class="w-[18px] h-[18px]"
                   :class="{
                     '[&>*]:stroke-white': selectedTrackIndex === index,
                   }" />
                 <span>{{ formatTime(track.startTime) }}</span>
-              </button>
+              </component>
 
               <!-- Waveform -->
               <div class="icon-and-label">
@@ -264,7 +273,7 @@ onMounted(async () => {
           </div>
 
           <!-- Delete track from performance -->
-          <div class="flex justify-end flex-1">
+          <div v-if="isMine" class="flex justify-end flex-1">
             <button
               class="button-secondary"
               @click.stop="
@@ -281,11 +290,12 @@ onMounted(async () => {
     </VueDraggable>
 
     <ActionButtonLink
+      v-if="isMine"
       :to="`/performance/${performanceId}/add-tracks`"
       :text="$t('add_tracks_to_performance')" />
 
     <ModalSetStartTime
-      v-if="tracks && selectedTrackIndex > -1"
+      v-if="isMine && tracks && selectedTrackIndex > -1"
       v-model="setStartTimeModalDisplayed"
       @confirm="handleStartTimeSet"
       :trackperformance-id="tracks[selectedTrackIndex].trackPerformanceId"
