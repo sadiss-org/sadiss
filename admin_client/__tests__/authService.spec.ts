@@ -47,8 +47,27 @@ describe("login function", () => {
     )
   })
 
+  it("should ask for an email and password when the server rejects the input", async () => {
+    mock.onPost("/login").reply(400)
+
+    await expect(login("", "")).rejects.toThrow(
+      "Please provide an email and password"
+    )
+  })
+
   it("should throw a generic error when an unknown error occurs", async () => {
     mock.onPost("/login").reply(500)
+
+    await expect(login("test@example.com", "password123")).rejects.toThrow(
+      "An error occurred. Please try again later."
+    )
+  })
+
+  it("should throw a generic error when the request fails before it is sent", async () => {
+    // An error with neither a response nor a request, as when axios cannot build the request.
+    mock
+      .onPost("/login")
+      .reply(() => Promise.reject(new Error("request could not be built")))
 
     await expect(login("test@example.com", "password123")).rejects.toThrow(
       "An error occurred. Please try again later."
