@@ -1,7 +1,7 @@
 import { Types } from 'mongoose'
 import { SadissPerformance } from '../models/sadissPerformance'
 import { createTestPerformance, createTestTrack, createTestTrackPerformance, generateMockId } from './testUtils'
-import { TrackPerformance } from '../models'
+import { Track, TrackPerformance } from '../models'
 import { describe, it, expect, vi } from 'vitest'
 import { agent } from './setupTests'
 import { mockUser } from './setupTests'
@@ -198,6 +198,55 @@ describe('performanceController test', () => {
       const res = await agent.post(`/api/performance/edit/${generateMockId()}`).send()
 
       expect(res.status).toBe(500)
+    })
+
+    describe('a public performance holds only public tracks', () => {
+      const createPrivatePerformanceHolding = async (trackNames: string[], privateTrackNames: string[]) => {
+        const performanceId = await createTestPerformance(false)
+        for (const name of trackNames) {
+          const track = await createTestTrack('partials')
+          await Track.findByIdAndUpdate(track._id, { name, isPublic: !privateTrackNames.includes(name) })
+          await agent
+            .post('/api/add-tracks-to-performance')
+            .send({ trackIds: [track._id], performanceId })
+            .expect(201)
+        }
+        return performanceId
+      }
+
+      it('should refuse to make a performance public while it holds private tracks, naming them, and store nothing', async () => {
+        const performanceId = await createPrivatePerformanceHolding(['Choir A', 'Drone B', 'Speech C'], ['Choir A', 'Speech C'])
+
+        const res = await agent
+          .post(`/api/performance/edit/${performanceId}`)
+          .send({ name: 'renamed', isPublic: true })
+          .expect(400)
+
+        expect(res.body.message).toContain(`Choir A (owner ${mockUser.username})`)
+        expect(res.body.message).toContain('Speech C')
+        expect(res.body.message).not.toContain('Drone B')
+        expect(res.body.message).toContain('remove those tracks from it')
+        const stored = await SadissPerformance.findById(performanceId).lean()
+        expect(stored!.isPublic).toBe(false)
+        expect(stored!.name).toBe('test performance')
+      })
+
+      it("should answer a non-boolean isPublic with the field's own validation error, not the rule", async () => {
+        const performanceId = await createPrivatePerformanceHolding(['Choir A'], ['Choir A'])
+
+        const res = await agent.post(`/api/performance/edit/${performanceId}`).send({ isPublic: null }).expect(400)
+
+        expect(res.body.message).toBe('Say whether the performance is public or private.')
+      })
+
+      it('should make a performance public whose tracks are all public', async () => {
+        const performanceId = await createPrivatePerformanceHolding(['Choir A', 'Drone B'], [])
+
+        await agent.post(`/api/performance/edit/${performanceId}`).send({ isPublic: true }).expect(200)
+
+        const stored = await SadissPerformance.findById(performanceId).lean()
+        expect(stored!.isPublic).toBe(true)
+      })
     })
 
     it('should update a performance in the database', async () => {

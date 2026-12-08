@@ -1,6 +1,7 @@
 import { SadissPerformance, Track, TrackPerformance } from '../models'
 import { createSession, getSession, startSession, stopSession } from '../services/playbackService'
 import { createTestPerformance, createTestTrack, createTestTrackPerformance } from './testUtils'
+import { User } from '../models/user'
 import { generateMockId } from './testUtils'
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'fs'
@@ -621,10 +622,127 @@ describe('trackController test', () => {
       expect(after!.ttsFiles).toEqual(before!.ttsFiles)
     })
 
+    describe('a public performance holds only public tracks', () => {
+      const addToPerformance = (trackId: unknown, performanceId: unknown) =>
+        agent
+          .post('/api/add-tracks-to-performance')
+          .send({ trackIds: [trackId], performanceId })
+          .expect(201)
+
+      it('should refuse to make a track private while a public performance holds it, naming who to ask, and store nothing', async () => {
+        const track = await createTestTrack('partials')
+        const bea = await User.create({ username: 'Bea', email: 'bea@example.com', password: 'not used' })
+        const performance = await SadissPerformance.create({ name: 'Open Air', isPublic: true, creator: bea._id })
+        await TrackPerformance.create({ track: track._id, performance: performance._id, sortOrder: 1, startTime: 0 })
+
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('name', 'renamed').field('isPublic', false).expect(400)
+
+        expect(res.body.message).toContain('Open Air (owner Bea)')
+        expect(res.body.message).toContain('make it private or remove the track from it')
+        const stored = await Track.findById(track._id).lean()
+        expect(stored!.isPublic).toBe(true)
+        expect(stored!.name).toBe('test track')
+      })
+
+      it('should make a track private that only private performances hold', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(false))
+
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('isPublic', false).expect(200)
+
+        expect(res.body.isPublic).toBe(false)
+      })
+
+      it('should make a track private once it is removed from the public performance', async () => {
+        const track = await createTestTrack('partials')
+        const added = await addToPerformance(track._id, await createTestPerformance(true))
+        await agent
+          .post('/api/track-performance/delete')
+          .send({ trackPerformanceId: added.body.trackPerformances[0]._id })
+          .expect(200)
+
+        await agent.post(`/api/track/edit/${track._id}`).field('isPublic', false).expect(200)
+      })
+
+      it('should edit other fields of a private track that stored data already has in a public performance', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+        await Track.findByIdAndUpdate(track._id, { isPublic: false })
+
+        await agent.post(`/api/track/edit/${track._id}`).field('name', 'renamed').field('isPublic', false).expect(200)
+      })
+
+      it("should answer a non-boolean isPublic with the field's own validation error, not the rule", async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+
+        const res = await agent.post(`/api/track/edit/${track._id}`).send({ isPublic: null }).expect(400)
+
+        expect(res.body.message).toBe('Say whether the track is public or private.')
+        expect((await Track.findById(track._id).lean())!.isPublic).toBe(true)
+      })
+
+      it('should answer 500 without internal text when the rule cannot read the database', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+        vi.spyOn(TrackPerformance, 'distinct').mockImplementationOnce(() => {
+          throw new Error('connection to the database was lost')
+        })
+
+        const res = await agent.post(`/api/track/edit/${track._id}`).send({ isPublic: false }).expect(500)
+
+        expect(res.body.message).toBe('An unexpected error occurred.')
+        expect((await Track.findById(track._id).lean())!.isPublic).toBe(true)
+      })
+
+      it('should show every reason an edit is refused, the TTS rate and the rule alike', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('ttsRate', '1.7').field('isPublic', false).expect(400)
+
+        expect(res.body.message).toContain('TTS rate must be a number from 0.2 to 1.5.')
+        expect(res.body.message).toContain('A public performance can hold only public tracks')
+      })
+
+      it('should edit other fields of a public track in a public performance', async () => {
+        const track = await createTestTrack('partials')
+        await addToPerformance(track._id, await createTestPerformance(true))
+
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('name', 'renamed').field('isPublic', true).expect(200)
+
+        expect(res.body.name).toBe('renamed')
+      })
+    })
+
     it('should not edit track if the TTS rate is not a number or outside 0.2 to 1.5', async () => {
       const track = await createTestTrack('tts')
-      await agent.post(`/api/track/edit/${track._id}`).field('ttsRate', 'fast').expect(400)
-      await agent.post(`/api/track/edit/${track._id}`).field('ttsRate', '1.7').expect(400)
+      for (const ttsRate of ['fast', '1.7']) {
+        const res = await agent.post(`/api/track/edit/${track._id}`).field('ttsRate', ttsRate).expect(400)
+        expect(res.body.message).toBe('TTS rate must be a number from 0.2 to 1.5.')
+      }
+    })
+
+    it('should refuse an empty track name with a message for people', async () => {
+      const track = await createTestTrack('tts')
+
+      const res = await agent.post(`/api/track/edit/${track._id}`).send({ name: '' }).expect(400)
+
+      expect(res.body.message).toBe('Track name is required.')
+    })
+
+    it('should refuse a value of the wrong type with a short message naming the field', async () => {
+      const track = await createTestTrack('tts')
+
+      const res = await agent.post(`/api/track/edit/${track._id}`).send({ isPublic: 'maybe' }).expect(400)
+
+      expect(res.body.message).toBe('isPublic has an invalid value.')
+    })
+
+    it('should refuse an invalid track id with a message', async () => {
+      const res = await agent.post('/api/track/edit/123').send({ name: 'renamed' }).expect(400)
+
+      expect(res.body.message).toBe('Invalid trackId provided.')
     })
 
     // TODO: This test times out most of the time. I've also seen it pass.

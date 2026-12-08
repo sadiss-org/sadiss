@@ -23,10 +23,6 @@ export const addTracksToPerformance = async (req: Request, res: Response, next: 
       throw new NotFoundError('One or more tracks not found')
     }
 
-    if (performance.isPublic && tracks.some((track) => !track.isPublic)) {
-      throw new InvalidInputError('Cannot add private track to public performance')
-    }
-
     const trackPerformancesCount = await TrackPerformance.countDocuments({ performance: performance._id })
     let sortOrder = trackPerformancesCount + 1
     const startTime = 0
