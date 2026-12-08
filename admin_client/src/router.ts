@@ -1,4 +1,9 @@
-import { createRouter, createWebHistory } from "vue-router"
+import {
+  createRouter,
+  createWebHistory,
+  type NavigationGuardNext,
+  type RouteLocationRaw,
+} from "vue-router"
 import DashboardView from "./views/DashboardView.vue"
 import LoginView from "./views/LoginView.vue"
 import PerformancesView from "./views/PerformancesView.vue"
@@ -15,7 +20,12 @@ import ViewTrackView from "./views/ViewTrackView.vue"
 import EditTrackView from "./views/EditTrackView.vue"
 import { useTrackStore } from "./stores/useTrackStore"
 import EditPerformanceView from "./views/EditPerformanceView.vue"
-import { editTrackRedirect } from "./utils/trackAccess"
+import { usePerformanceStore } from "./stores/usePerformanceStore"
+import {
+  editPerformanceRedirect,
+  editTrackRedirect,
+  viewTrackRedirect,
+} from "./utils/ownership"
 const routes = [
   {
     path: "/",
@@ -107,6 +117,18 @@ const routes = [
   },
 ]
 
+/** Goes to the redirect when there is one, else lets the navigation through. */
+const followRedirect = (
+  next: NavigationGuardNext,
+  redirect: RouteLocationRaw | undefined
+) => {
+  if (redirect) {
+    next(redirect)
+  } else {
+    next()
+  }
+}
+
 const router = createRouter({
   history: createWebHistory("/admin"),
   routes,
@@ -137,19 +159,27 @@ router.beforeEach(async (to, _from, next) => {
     } else if (to.name === "ViewTrack" || to.name === "EditTrack") {
       const trackStore = useTrackStore()
       await trackStore.loadTracks()
-      if (to.name === "EditTrack") {
-        const trackId = to.params.trackId
-        const track =
-          typeof trackId === "string"
-            ? trackStore.getTrackById(trackId)
-            : undefined
-        const redirect = editTrackRedirect(track, userStore.loggedInUserId)
-        if (redirect) {
-          next(redirect)
-          return
-        }
-      }
-      next()
+      const trackId = to.params.trackId
+      const track =
+        typeof trackId === "string" ? trackStore.getTrackById(trackId) : undefined
+      followRedirect(
+        next,
+        to.name === "EditTrack"
+          ? editTrackRedirect(track)
+          : viewTrackRedirect(track)
+      )
+    } else if (
+      to.name === "EditPerformance" ||
+      to.name === "AddTracksToPerformance"
+    ) {
+      const performanceStore = usePerformanceStore()
+      await performanceStore.loadPerformances()
+      const performanceId = to.params.performanceId
+      const performance =
+        typeof performanceId === "string"
+          ? performanceStore.getPerformanceById(performanceId)
+          : undefined
+      followRedirect(next, editPerformanceRedirect(performance))
     } else {
       next()
     }

@@ -9,10 +9,9 @@ import IconWaveform from "../assets/waveform.svg"
 import IconTtsRate from "../assets/tts_rate.svg"
 import { deleteTrack, downloadTrack } from "../api"
 import { useI18n } from "vue-i18n"
-import { useUserStore } from "../stores/useUserStore"
 import { useTrackStore } from "../stores/useTrackStore"
 import { onMounted } from "vue"
-import { isTrackOwner } from "../utils/trackAccess"
+import { isOwnedByMe } from "../utils/ownership"
 
 const { t } = useI18n()
 
@@ -22,8 +21,6 @@ const props = defineProps<{
 }>()
 
 const trackStore = useTrackStore()
-
-const userStore = useUserStore()
 
 const handleDeleteTrack = async (trackId: string) => {
   if (!trackStore.tracks) return
@@ -127,7 +124,7 @@ onMounted(async () => {
               <IconInfo />
             </RouterLink>
             <RouterLink
-              v-if="noOptions && isTrackOwner(track, userStore.loggedInUserId)"
+              v-if="noOptions && isOwnedByMe(track)"
               :to="{ name: 'EditTrack', params: { trackId: track._id } }"
               :title="t('edit_track')">
               <IconEdit />
@@ -139,7 +136,7 @@ onMounted(async () => {
               <IconDownload />
             </button>
             <button
-              v-if="noOptions && isTrackOwner(track, userStore.loggedInUserId)"
+              v-if="noOptions && isOwnedByMe(track)"
               @click="handleDeleteTrack(track._id)"
               :title="t('delete_track')">
               <IconTrash />

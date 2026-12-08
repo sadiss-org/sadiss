@@ -6,8 +6,7 @@ import { midiFilesInVoiceOrder } from "@server/types/UploadPartName"
 import { StoreTrack } from "../types"
 import { useI18n } from "vue-i18n"
 import { useTrackStore } from "../stores/useTrackStore"
-import { useUserStore } from "../stores/useUserStore"
-import { isTrackOwner } from "../utils/trackAccess"
+import { isOwnedByMe } from "../utils/ownership"
 import { downloadTrack } from "../api/trackService"
 import IconChoir from "../assets/choir.svg"
 
@@ -180,10 +179,7 @@ const track = computed(() => {
   return trackStore.getTrackById(trackId.value)
 })
 
-const userStore = useUserStore()
-const canEdit = computed(
-  () => !!track.value && isTrackOwner(track.value, userStore.loggedInUserId)
-)
+const canEdit = computed(() => !!track.value && isOwnedByMe(track.value))
 
 const partialFileName = computed(() => {
   if (track.value) {

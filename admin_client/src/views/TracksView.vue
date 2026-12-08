@@ -6,7 +6,6 @@ import TrackList from "../components/TrackList.vue"
 import IconUpload from "../assets/upload.svg"
 import { uploadTrackZip } from "../api"
 import { useTrackStore } from "../stores/useTrackStore"
-import { useUserStore } from "../stores/useUserStore"
 
 const trackStore = useTrackStore()
 
@@ -38,16 +37,14 @@ const handleSearch = (query: string) => {
   trackStore.filterTracks(query)
 }
 
-const userStore = useUserStore()
-
 const FILTER_SETTING_KEY = "tracks_filter"
 
 const filterBy = ref(localStorage.getItem(FILTER_SETTING_KEY) || "all")
 
 const handleFilterChange = (event: Event) => {
   const target = event.target as HTMLSelectElement
-  if (target.value === "myTracks" && userStore.loggedInUserId) {
-    trackStore.filterTracksByUser(userStore.loggedInUserId)
+  if (target.value === "myTracks") {
+    trackStore.filterMyTracks()
     localStorage.setItem(FILTER_SETTING_KEY, "myTracks")
   } else {
     trackStore.loadTracks()
@@ -57,8 +54,8 @@ const handleFilterChange = (event: Event) => {
 
 onMounted(async () => {
   await trackStore.loadTracks()
-  if (filterBy.value === "myTracks" && userStore.loggedInUserId) {
-    trackStore.filterTracksByUser(userStore.loggedInUserId)
+  if (filterBy.value === "myTracks") {
+    trackStore.filterMyTracks()
   }
 })
 </script>
