@@ -14,7 +14,7 @@ describe('getPerformanceWithTracks', () => {
       performance: {
         _id: performanceId.toString(),
         name: 'test performance',
-        creator: { username: 'Test User' },
+        creator: { _id: mockUser.id.toString(), username: 'Test User' },
         tracks: [
           {
             _id: tracks[0]._id,

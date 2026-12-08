@@ -26,7 +26,7 @@ const buildTrack = () => ({
   isPublic: true,
   mode: "choir" as const,
   waveform: "sine" as const,
-  creator: { _id: "user-1", username: "tester" },
+  creator: "user-1",
   trackPerformanceId: "tp-1",
   sortOrder: 1,
   startTime: 0,
@@ -46,14 +46,13 @@ const mountView = async () => {
   return wrapper
 }
 
+// The shape GET /api/performance/:id/with-tracks answers with.
 const mockPerformanceByCreator = (creatorId: string) => {
   vi.mocked(getPerformanceWithTracks).mockResolvedValue({
     _id: "performance-1",
     name: "Test Performance",
     creator: { _id: creatorId, username: "tester" },
-    isPublic: true,
     tracks: [buildTrack()],
-    trackCount: 1,
   })
 }
 
@@ -143,14 +142,7 @@ describe("PerformanceDetailView: start time display", () => {
     vi.clearAllMocks()
     setActivePinia(createPinia())
     useUserStore().loggedInUserId = "user-1"
-    vi.mocked(getPerformanceWithTracks).mockResolvedValue({
-      _id: "performance-1",
-      name: "Test Performance",
-      creator: { _id: "user-1", username: "tester" },
-      isPublic: true,
-      tracks: [buildTrack()],
-      trackCount: 1,
-    } as any)
+    mockPerformanceByCreator("user-1")
     vi.mocked(loadTrackForPlayback).mockResolvedValue(120)
   })
 

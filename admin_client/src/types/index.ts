@@ -1,4 +1,5 @@
 import SadissPerformance from "./SadissPerformance"
+import PerformanceWithTracks from "./PerformanceWithTracks"
 import Track from "./Track"
 import { Waveform } from "./Waveform"
 import TtsFileDownloadInformation from "./TtsFileDownloadInformation"
@@ -8,6 +9,7 @@ import StoreTrack from "./StoreTrack"
 
 export type {
   SadissPerformance,
+  PerformanceWithTracks,
   Track,
   Waveform,
   TtsFileDownloadInformation,

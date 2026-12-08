@@ -1,5 +1,9 @@
 import apiClient from "./axiosInstance"
-import { SadissPerformance, TrackPerformanceIdAndSortOrder } from "../types"
+import {
+  PerformanceWithTracks,
+  SadissPerformance,
+  TrackPerformanceIdAndSortOrder,
+} from "../types"
 
 export const getPerformances = async () => {
   const response = await apiClient.get<{ performances: SadissPerformance[] }>(
@@ -16,7 +20,7 @@ export const getPerformance = async (id: string) => {
 }
 
 export const getPerformanceWithTracks = async (id: string) => {
-  const response = await apiClient.get<{ performance: SadissPerformance }>(
+  const response = await apiClient.get<{ performance: PerformanceWithTracks }>(
     `/api/performance/${id}/with-tracks`
   )
   return response.data.performance

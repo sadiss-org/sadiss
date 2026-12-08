@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, Ref, watch, useTemplateRef } from "vue"
 import { VueDraggable } from "vue-draggable-plus"
 import {
-  SadissPerformance,
+  PerformanceWithTracks,
   Track,
   TrackPerformanceIdAndSortOrder,
 } from "../types"
@@ -37,7 +37,7 @@ const { info, live } = useAdminInfo(props.performanceId)
 const header = useTemplateRef<HTMLDivElement>("header")
 const { height: headerHeight } = useElementSize(header)
 
-const performance: Ref<SadissPerformance | null> = ref(null)
+const performance: Ref<PerformanceWithTracks | null> = ref(null)
 
 // Only the creator may change the performance; everyone else sees it read-only.
 const isMine = computed(
@@ -73,7 +73,8 @@ const onSortOrderUpdate = async () => {
 }
 
 // Selecting a track loads it for playback, so only the creator can select one;
-// without a selected track the player controls do not show.
+// without a selected track neither the player controls nor the start time
+// editor show.
 const handleTrackSelect = async (index: number) => {
   if (!isMine.value || selectedTrackIndex.value === index || !tracks.value)
     return
@@ -241,17 +242,21 @@ onMounted(async () => {
 
             <div class="flex gap-3">
               <!-- Start time -->
-              <component
-                :is="isMine ? 'button' : 'div'"
+              <button
+                v-if="isMine"
                 class="icon-and-label"
-                @click="isMine && showModalSetStartTime()">
+                @click="showModalSetStartTime()">
                 <ClockIcon
                   class="w-[18px] h-[18px]"
                   :class="{
                     '[&>*]:stroke-white': selectedTrackIndex === index,
                   }" />
                 <span>{{ formatTime(track.startTime) }}</span>
-              </component>
+              </button>
+              <div v-else class="icon-and-label">
+                <ClockIcon class="w-[18px] h-[18px]" />
+                <span>{{ formatTime(track.startTime) }}</span>
+              </div>
 
               <!-- Waveform -->
               <div class="icon-and-label">
@@ -298,7 +303,7 @@ onMounted(async () => {
       :text="$t('add_tracks_to_performance')" />
 
     <ModalSetStartTime
-      v-if="isMine && tracks && selectedTrackIndex > -1"
+      v-if="tracks && selectedTrackIndex > -1"
       v-model="setStartTimeModalDisplayed"
       @confirm="handleStartTimeSet"
       :trackperformance-id="tracks[selectedTrackIndex].trackPerformanceId"

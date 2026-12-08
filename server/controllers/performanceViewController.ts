@@ -5,7 +5,7 @@ import { TrackPerformance } from '../models/trackPerformance'
 export const getPerformanceWithTracks = async (req: Request, res: Response) => {
   try {
     const performance = await SadissPerformance.findById(req.params.id, 'name creator tracks')
-      .populate('creator', 'username -_id')
+      .populate('creator', 'username')
       .lean()
 
     if (!performance) {
