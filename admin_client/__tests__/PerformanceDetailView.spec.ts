@@ -4,7 +4,11 @@ import i18n from "../src/i18n.config"
 import PerformanceDetailView from "../src/views/PerformanceDetailView.vue"
 import ModalSetStartTime from "../src/components/modals/ModalSetStartTime.vue"
 import PlayerControls from "../src/components/PlayerControls.vue"
-import { getPerformanceWithTracks, loadTrackForPlayback } from "../src/api"
+import {
+  deleteTrackFromPerformance,
+  getPerformanceWithTracks,
+  loadTrackForPlayback,
+} from "../src/api"
 import { FakeWebSocket } from "./fakeWebSocket"
 import { createPinia, setActivePinia } from "pinia"
 import ActionButtonLink from "../src/components/ActionButtonLink.vue"
@@ -134,6 +138,104 @@ describe("PerformanceDetailView: who may play the performance", () => {
 
     expect(vi.mocked(loadTrackForPlayback)).not.toHaveBeenCalled()
     expect(wrapper.findAllComponents(PlayerControls)).toHaveLength(0)
+  })
+})
+
+describe("PerformanceDetailView: removing a track from the performance", () => {
+  const secondTrack = {
+    ...buildTrack(),
+    _id: "track-2",
+    name: "Second Track",
+    trackPerformanceId: "tp-2",
+    sortOrder: 2,
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useUserStore().loggedInUserId = "user-1"
+    vi.mocked(getPerformanceWithTracks).mockResolvedValue({
+      _id: "performance-1",
+      name: "Test Performance",
+      creator: { _id: "user-1", username: "tester" },
+      tracks: [buildTrack(), secondTrack],
+    })
+    vi.mocked(loadTrackForPlayback).mockResolvedValue(120)
+    vi.mocked(deleteTrackFromPerformance).mockResolvedValue()
+    vi.stubGlobal("confirm", () => true)
+  })
+
+  const rowNames = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+    wrapper.findAll(".list-entry").map(row => row.text())
+
+  const removeRow = async (
+    wrapper: Awaited<ReturnType<typeof mountView>>,
+    index: number
+  ) => {
+    const removeButtons = wrapper.findAll(".list-entry .button-secondary")
+    await removeButtons[index].trigger("click")
+    await flushPromises()
+  }
+
+  it("removes the track whose button was clicked when none is selected", async () => {
+    const wrapper = await mountView()
+
+    await removeRow(wrapper, 0)
+
+    expect(vi.mocked(deleteTrackFromPerformance)).toHaveBeenCalledWith("tp-1")
+    expect(rowNames(wrapper)).toHaveLength(1)
+    expect(rowNames(wrapper)[0]).toContain("Second Track")
+  })
+
+  it("removes the clicked track and keeps another selected track selected", async () => {
+    const wrapper = await mountView()
+    await wrapper.findAll(".list-entry")[1].trigger("click")
+    await flushPromises()
+
+    await removeRow(wrapper, 0)
+
+    expect(rowNames(wrapper)).toHaveLength(1)
+    expect(rowNames(wrapper)[0]).toContain("Second Track")
+    expect(wrapper.find(".list-entry").classes()).toContain("bg-secondary")
+    expect(wrapper.findAllComponents(PlayerControls)).toHaveLength(1)
+  })
+
+  it("leaves nothing selected when the selected track is removed", async () => {
+    const wrapper = await mountView()
+    await wrapper.findAll(".list-entry")[0].trigger("click")
+    await flushPromises()
+
+    await removeRow(wrapper, 0)
+
+    expect(rowNames(wrapper)[0]).toContain("Second Track")
+    expect(wrapper.find(".list-entry").classes()).not.toContain("bg-secondary")
+    expect(wrapper.findAllComponents(PlayerControls)).toHaveLength(0)
+  })
+})
+
+describe("PerformanceDetailView: start time editor after a failed load", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useUserStore().loggedInUserId = "user-1"
+    mockPerformanceByCreator("user-1")
+  })
+
+  it("stays closed when the track is selected again", async () => {
+    vi.mocked(loadTrackForPlayback)
+      .mockRejectedValueOnce(new Error("load failed"))
+      .mockResolvedValue(120)
+    const wrapper = await mountView()
+
+    // The start time button sits in the row, so the click also selects it.
+    await wrapper.find("button.icon-and-label").trigger("click")
+    await flushPromises()
+    await wrapper.find(".list-entry").trigger("click")
+    await flushPromises()
+
+    const modal = wrapper.findComponent(ModalSetStartTime)
+    expect(modal.exists()).toBe(true)
+    expect(modal.vm.$attrs.modelValue).toBe(false)
   })
 })
 

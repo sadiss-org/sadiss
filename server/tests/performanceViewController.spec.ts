@@ -41,7 +41,8 @@ describe('getPerformanceWithTracks', () => {
             sortOrder: 1,
             trackPerformanceId: trackPerformances[0]._id,
             startTime: 0,
-            partialsCount: 8
+            partialsCount: 8,
+            trackLengthInChunks: 37
           },
           {
             _id: tracks[1]._id,
@@ -68,7 +69,8 @@ describe('getPerformanceWithTracks', () => {
             trackPerformanceId: trackPerformances[1]._id,
             notes: 'test notes',
             startTime: 0,
-            partialsCount: 8
+            partialsCount: 8,
+            trackLengthInChunks: 37
           }
         ]
       }

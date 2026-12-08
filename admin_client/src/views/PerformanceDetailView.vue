@@ -2,8 +2,8 @@
 import { computed, onMounted, ref, Ref, watch, useTemplateRef } from "vue"
 import { VueDraggable } from "vue-draggable-plus"
 import {
+  PerformanceTrack,
   PerformanceWithTracks,
-  Track,
   TrackPerformanceIdAndSortOrder,
 } from "../types"
 import {
@@ -43,10 +43,11 @@ const performance: Ref<PerformanceWithTracks | null> = ref(null)
 const isMine = computed(
   () => !!performance.value && isOwnedByMe(performance.value)
 )
-const tracks: Ref<Track[] | null> = ref(null)
+const tracks: Ref<PerformanceTrack[] | null> = ref(null)
 
 const selectedTrackIndex = ref(-1)
 const selectedTrackLengthInChunks = ref(-1)
+const setStartTimeModalDisplayed = ref(false)
 
 const nextTrack = computed(() => {
   if (selectedTrackIndex.value === -1 || !tracks.value) return
@@ -90,6 +91,9 @@ const handleTrackSelect = async (index: number) => {
   } catch (error) {
     selectedTrackIndex.value = -1
     selectedTrackLengthInChunks.value = -1
+    // A start time button opens the editor in the same click that selects its
+    // track; with no track selected it must not open on the next selection.
+    setStartTimeModalDisplayed.value = false
   }
 }
 
@@ -102,7 +106,6 @@ const followTrack = (trackId: string) => {
   selectedTrackLengthInChunks.value = tracks.value[index].trackLengthInChunks
 }
 
-const setStartTimeModalDisplayed = ref(false)
 const showModalSetStartTime = () => {
   setStartTimeModalDisplayed.value = true
 }
@@ -124,7 +127,19 @@ const handleDeleteTrackFromPerformance = async (trackPerformanceId: string) => {
 
   try {
     await deleteTrackFromPerformance(trackPerformanceId)
-    tracks.value?.splice(selectedTrackIndex.value, 1)
+    if (!tracks.value) return
+
+    const selectedId =
+      tracks.value[selectedTrackIndex.value]?.trackPerformanceId
+    tracks.value = tracks.value.filter(
+      track => track.trackPerformanceId !== trackPerformanceId
+    )
+    selectedTrackIndex.value = tracks.value.findIndex(
+      track => track.trackPerformanceId === selectedId
+    )
+    if (selectedTrackIndex.value === -1) {
+      selectedTrackLengthInChunks.value = -1
+    }
   } catch (error) {
     console.error(error)
   }

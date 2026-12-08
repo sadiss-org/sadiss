@@ -16,7 +16,10 @@ export const getPerformanceWithTracks = async (req: Request, res: Response) => {
       { performance: performance._id, deleted: { $ne: true } },
       'track _id sortOrder startTime'
     )
-      .populate('track', 'name notes mode waveform ttsRate creator isPublic partialFile ttsFiles chunkFileName partialsCount')
+      .populate(
+        'track',
+        'name notes mode waveform ttsRate creator isPublic partialFile ttsFiles chunkFileName partialsCount trackLengthInChunks'
+      )
       .lean()
 
     trackPerformances.sort((a, b) => {
