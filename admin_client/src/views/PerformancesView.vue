@@ -3,15 +3,10 @@ import { onMounted } from "vue"
 import ActionButtonLink from "../components/ActionButtonLink.vue"
 import IconTrash from "../assets/trash.svg"
 import IconEdit from "../assets/edit.svg"
-import { useUserStore } from "../stores/useUserStore"
+import { isOwnedByMe } from "../utils/ownership"
 import { usePerformanceStore } from "../stores/usePerformanceStore"
 import { deletePerformance } from "../api/performanceService"
 import { messageForUser } from "../api/serverError"
-
-const userStore = useUserStore()
-const loggedInUserIsOwnerOfPerformance = (ownerId: string) => {
-  return userStore.loggedInUserId === ownerId
-}
 
 const handleDeletePerformance = async (performanceId: string) => {
   const confirmDelete = confirm(
@@ -67,7 +62,7 @@ onMounted(async () => {
           </div>
           <!-- Right hand side buttons -->
           <div
-            v-if="loggedInUserIsOwnerOfPerformance(performance.creator._id)"
+            v-if="isOwnedByMe(performance)"
             class="flex items-center gap-4">
             <RouterLink :to="`/performance/${performance._id}/edit`">
               <IconEdit />

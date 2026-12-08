@@ -7,13 +7,17 @@ import { performanceToSee } from '../services/access'
 export const getPerformanceWithTracks = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const performance = await performanceToSee(req.params.id, req.user!._id)
-    const creator = await User.findById(performance.creator, 'username -_id').lean()
+    // The admin's owner check reads the creator's _id.
+    const creator = await User.findById(performance.creator, 'username').lean()
 
     const trackPerformances = await TrackPerformance.find(
       { performance: performance._id, ...notDeleted },
       'track _id sortOrder startTime'
     )
-      .populate('track', 'name notes mode waveform ttsRate creator isPublic partialFile ttsFiles chunkFileName partialsCount')
+      .populate(
+        'track',
+        'name notes mode waveform ttsRate creator isPublic partialFile ttsFiles chunkFileName partialsCount trackLengthInChunks'
+      )
       .lean()
 
     trackPerformances.sort((a, b) => {

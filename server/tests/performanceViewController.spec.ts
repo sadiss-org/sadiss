@@ -14,7 +14,7 @@ describe('getPerformanceWithTracks', () => {
       performance: {
         _id: performanceId.toString(),
         name: 'test performance',
-        creator: { username: 'Test User' },
+        creator: { _id: mockUser.id.toString(), username: 'Test User' },
         tracks: [
           {
             _id: tracks[0]._id,
@@ -41,7 +41,8 @@ describe('getPerformanceWithTracks', () => {
             sortOrder: 1,
             trackPerformanceId: trackPerformances[0]._id,
             startTime: 0,
-            partialsCount: 8
+            partialsCount: 8,
+            trackLengthInChunks: 37
           },
           {
             _id: tracks[1]._id,
@@ -68,7 +69,8 @@ describe('getPerformanceWithTracks', () => {
             trackPerformanceId: trackPerformances[1]._id,
             notes: 'test notes',
             startTime: 0,
-            partialsCount: 8
+            partialsCount: 8,
+            trackLengthInChunks: 37
           }
         ]
       }

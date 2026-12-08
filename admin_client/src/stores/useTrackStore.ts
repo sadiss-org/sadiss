@@ -2,6 +2,7 @@ import { defineStore } from "pinia"
 import { computed, Ref, ref } from "vue"
 import { Track } from "../types"
 import { getTracks } from "../api"
+import { isOwnedByMe } from "../utils/ownership"
 
 export const useTrackStore = defineStore("track", () => {
   // Do not modify this array, it is used to store the original tracks
@@ -36,10 +37,8 @@ export const useTrackStore = defineStore("track", () => {
     )
   }
 
-  const filterTracksByUser = (userId: string) => {
-    tracks.value = originalTracks.value.filter(
-      track => track.creator._id === userId
-    )
+  const filterMyTracks = () => {
+    tracks.value = originalTracks.value.filter(isOwnedByMe)
   }
 
   const getTrackById = (trackId: string) => {
@@ -52,6 +51,6 @@ export const useTrackStore = defineStore("track", () => {
     loadTracks,
     getTrackById,
     filterTracks,
-    filterTracksByUser,
+    filterMyTracks,
   }
 })

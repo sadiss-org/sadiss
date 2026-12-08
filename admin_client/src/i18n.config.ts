@@ -59,6 +59,8 @@ const i18n = createI18n({
         "Publish track to be visible and usable by anyone",
       save_changes: "Save changes",
       start_track: "Start track",
+      stop_playback_before_removing:
+        "Stop playback before removing this track",
       stop_track: "Stop track",
       text_to_speech: "Text to Speech",
       time_sync: "Time Sync",

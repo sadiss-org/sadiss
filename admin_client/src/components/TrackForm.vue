@@ -6,6 +6,7 @@ import { midiFilesInVoiceOrder } from "@server/types/UploadPartName"
 import { StoreTrack, Track } from "../types"
 import { useI18n } from "vue-i18n"
 import { useTrackStore } from "../stores/useTrackStore"
+import { isOwnedByMe } from "../utils/ownership"
 import { downloadTrack } from "../api/trackService"
 import IconChoir from "../assets/choir.svg"
 
@@ -177,6 +178,8 @@ const track = computed(() => {
   const trackStore = useTrackStore()
   return trackStore.getTrackById(trackId.value)
 })
+
+const canEdit = computed(() => !!track.value && isOwnedByMe(track.value))
 
 const partialFileName = computed(() => {
   if (track.value) {
@@ -460,7 +463,7 @@ onMounted(() => {
         </button>
 
         <RouterLink
-          v-if="isViewMode"
+          v-if="isViewMode && canEdit"
           :to="{ name: 'EditTrack', params: { trackId: trackId } }"
           class="button-primary">
           {{ $t("edit_track") }}

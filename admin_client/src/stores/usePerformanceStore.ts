@@ -18,9 +18,13 @@ export const usePerformanceStore = defineStore("performance", () => {
     }
   }
 
+  const getPerformanceById = (performanceId: string) =>
+    performances.value.find(performance => performance._id === performanceId)
+
   return {
     performances,
     loading,
     loadPerformances,
+    getPerformanceById,
   }
 })

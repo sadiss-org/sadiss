@@ -2,8 +2,8 @@
 import { computed, onMounted, ref, Ref, watch, useTemplateRef } from "vue"
 import { VueDraggable } from "vue-draggable-plus"
 import {
-  SadissPerformance,
-  Track,
+  PerformanceTrack,
+  PerformanceWithTracks,
   TrackPerformanceIdAndSortOrder,
 } from "../types"
 import {
@@ -27,6 +27,7 @@ import { useI18n } from "vue-i18n"
 import { useAdminInfo } from "../composables/useAdminInfo"
 import { voiceCounts } from "../utils/voiceCounts"
 import { useElementSize } from "@vueuse/core"
+import { isOwnedByMe } from "../utils/ownership"
 
 const { t } = useI18n()
 
@@ -37,11 +38,17 @@ const { info, live } = useAdminInfo(props.performanceId)
 const header = useTemplateRef<HTMLDivElement>("header")
 const { height: headerHeight } = useElementSize(header)
 
-const performance: Ref<SadissPerformance | null> = ref(null)
-const tracks: Ref<Track[] | null> = ref(null)
+const performance: Ref<PerformanceWithTracks | null> = ref(null)
+
+// Only the creator may change the performance; everyone else sees it read-only.
+const isMine = computed(
+  () => !!performance.value && isOwnedByMe(performance.value)
+)
+const tracks: Ref<PerformanceTrack[] | null> = ref(null)
 
 const selectedTrackIndex = ref(-1)
 const selectedTrackLengthInChunks = ref(-1)
+const setStartTimeModalDisplayed = ref(false)
 
 const nextTrack = computed(() => {
   if (selectedTrackIndex.value === -1 || !tracks.value) return
@@ -67,8 +74,12 @@ const onSortOrderUpdate = async () => {
   await updateTrackPerformanceOrder(trackPerformanceIdsAndSortOrders)
 }
 
+// Selecting a track loads it for playback, so only the creator can select one;
+// without a selected track neither the player controls nor the start time
+// editor show.
 const handleTrackSelect = async (index: number) => {
-  if (selectedTrackIndex.value === index || !tracks.value) return
+  if (!isMine.value || selectedTrackIndex.value === index || !tracks.value)
+    return
 
   selectedTrackLengthInChunks.value = -1
 
@@ -81,6 +92,9 @@ const handleTrackSelect = async (index: number) => {
   } catch (error) {
     selectedTrackIndex.value = -1
     selectedTrackLengthInChunks.value = -1
+    // A start time button opens the editor in the same click that selects its
+    // track; with no track selected it must not open on the next selection.
+    setStartTimeModalDisplayed.value = false
   }
 }
 
@@ -93,7 +107,6 @@ const followTrack = (trackId: string) => {
   selectedTrackLengthInChunks.value = tracks.value[index].trackLengthInChunks
 }
 
-const setStartTimeModalDisplayed = ref(false)
 const showModalSetStartTime = () => {
   setStartTimeModalDisplayed.value = true
 }
@@ -115,15 +128,19 @@ const handleDeleteTrackFromPerformance = async (trackPerformanceId: string) => {
 
   try {
     await deleteTrackFromPerformance(trackPerformanceId)
-    // The removed track is the one whose button was pressed, which need not be the selected one.
-    const selectedTrack = tracks.value?.[selectedTrackIndex.value]
-    tracks.value =
-      tracks.value?.filter(
-        track => track.trackPerformanceId !== trackPerformanceId
-      ) ?? null
-    selectedTrackIndex.value = selectedTrack
-      ? (tracks.value?.indexOf(selectedTrack) ?? -1)
-      : -1
+    if (!tracks.value) return
+
+    const selectedId =
+      tracks.value[selectedTrackIndex.value]?.trackPerformanceId
+    tracks.value = tracks.value.filter(
+      track => track.trackPerformanceId !== trackPerformanceId
+    )
+    selectedTrackIndex.value = tracks.value.findIndex(
+      track => track.trackPerformanceId === selectedId
+    )
+    if (selectedTrackIndex.value === -1) {
+      selectedTrackLengthInChunks.value = -1
+    }
   } catch (error) {
     console.error(error)
     alert(messageForUser(error))
@@ -141,6 +158,12 @@ const maxVoiceCount = computed(() => {
       track.ttsFiles?.length ?? 0,
     ])
   )
+})
+
+/** The track the server says this performance is playing, if any. */
+const playingTrackId = computed(() => {
+  const playback = info.value?.playback
+  return playback?.playing ? playback.trackId : undefined
 })
 
 const clientsConnectedToPerformanceByChoirId = computed(() =>
@@ -225,11 +248,11 @@ onMounted(async () => {
         class="list-entry first:border-t-0"
         :class="{ 'bg-secondary text-white': selectedTrackIndex === index }"
         v-for="(track, index) of tracks"
-        :key="track._id"
+        :key="track.trackPerformanceId"
         @click="handleTrackSelect(index)">
         <div class="flex gap-3">
           <!-- Drag handle -->
-          <div class="cursor-grab">
+          <div v-if="isMine" class="cursor-grab">
             <span class="drag-handle text-2xl">☰</span>
           </div>
 
@@ -242,7 +265,10 @@ onMounted(async () => {
 
             <div class="flex gap-3">
               <!-- Start time -->
-              <button class="icon-and-label" @click="showModalSetStartTime()">
+              <button
+                v-if="isMine"
+                class="icon-and-label"
+                @click="showModalSetStartTime()">
                 <ClockIcon
                   class="w-[18px] h-[18px]"
                   :class="{
@@ -250,6 +276,10 @@ onMounted(async () => {
                   }" />
                 <span>{{ formatTime(track.startTime) }}</span>
               </button>
+              <div v-else class="icon-and-label">
+                <ClockIcon class="w-[18px] h-[18px]" />
+                <span>{{ formatTime(track.startTime) }}</span>
+              </div>
 
               <!-- Waveform -->
               <div class="icon-and-label">
@@ -273,10 +303,20 @@ onMounted(async () => {
             </div>
           </div>
 
-          <!-- Delete track from performance -->
-          <div class="flex justify-end flex-1">
+          <!--
+            Delete track from performance. The track the server is playing
+            cannot go: removing it would take the stop button with it while
+            the devices keep playing.
+          -->
+          <div v-if="isMine" class="flex justify-end flex-1">
             <button
-              class="button-secondary"
+              class="button-secondary disabled:opacity-40 disabled:cursor-not-allowed"
+              :disabled="track._id === playingTrackId"
+              :title="
+                track._id === playingTrackId
+                  ? t('stop_playback_before_removing')
+                  : undefined
+              "
               @click.stop="
                 handleDeleteTrackFromPerformance(track.trackPerformanceId)
               ">
@@ -291,6 +331,7 @@ onMounted(async () => {
     </VueDraggable>
 
     <ActionButtonLink
+      v-if="isMine"
       :to="`/performance/${performanceId}/add-tracks`"
       :text="$t('add_tracks_to_performance')" />
 
