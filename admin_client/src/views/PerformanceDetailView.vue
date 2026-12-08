@@ -72,8 +72,11 @@ const onSortOrderUpdate = async () => {
   await updateTrackPerformanceOrder(trackPerformanceIdsAndSortOrders)
 }
 
+// Selecting a track loads it for playback, so only the creator can select one;
+// without a selected track the player controls do not show.
 const handleTrackSelect = async (index: number) => {
-  if (selectedTrackIndex.value === index || !tracks.value) return
+  if (!isMine.value || selectedTrackIndex.value === index || !tracks.value)
+    return
 
   selectedTrackLengthInChunks.value = -1
 

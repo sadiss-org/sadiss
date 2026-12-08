@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest"
 import i18n from "../src/i18n.config"
 import PerformanceDetailView from "../src/views/PerformanceDetailView.vue"
 import ModalSetStartTime from "../src/components/modals/ModalSetStartTime.vue"
+import PlayerControls from "../src/components/PlayerControls.vue"
 import { getPerformanceWithTracks, loadTrackForPlayback } from "../src/api"
 import { FakeWebSocket } from "./fakeWebSocket"
 import { createPinia, setActivePinia } from "pinia"
@@ -103,6 +104,37 @@ describe("PerformanceDetailView: what each user may change", () => {
     expect(controls.setStartTime).toHaveLength(0)
     expect(controls.startTimeModal).toHaveLength(0)
     expect(wrapper.text()).toContain("00.00")
+  })
+})
+
+describe("PerformanceDetailView: who may play the performance", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    mockPerformanceByCreator("user-owner")
+    vi.mocked(loadTrackForPlayback).mockResolvedValue(120)
+  })
+
+  const selectTrackAs = async (userId: string) => {
+    useUserStore().loggedInUserId = userId
+    const wrapper = await mountView()
+    await wrapper.find(".list-entry").trigger("click")
+    await flushPromises()
+    return wrapper
+  }
+
+  it("lets the creator load a track and control playback", async () => {
+    const wrapper = await selectTrackAs("user-owner")
+
+    expect(vi.mocked(loadTrackForPlayback)).toHaveBeenCalledTimes(1)
+    expect(wrapper.findAllComponents(PlayerControls)).toHaveLength(1)
+  })
+
+  it("lets no one else load a track or control playback", async () => {
+    const wrapper = await selectTrackAs("user-other")
+
+    expect(vi.mocked(loadTrackForPlayback)).not.toHaveBeenCalled()
+    expect(wrapper.findAllComponents(PlayerControls)).toHaveLength(0)
   })
 })
 
