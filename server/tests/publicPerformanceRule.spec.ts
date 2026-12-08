@@ -2,6 +2,7 @@ import mongoose from 'mongoose'
 import { describe, it, expect } from 'vitest'
 import { SadissPerformance, Track, TrackPerformance, User } from '../models'
 import { mockUser } from './setupTests'
+import { refusesValue, validationMessage } from '../errors/validationMessage'
 
 // The rule is enforced by the models, so these tests write through the models
 // directly, the way any caller other than the admin routes would.
@@ -148,6 +149,72 @@ describe('a public performance holds only public tracks', () => {
       expect(message).toContain('Choir A')
       expect(message).toContain('Speech C')
       expect(message).not.toContain('Drone B')
+      expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
+    })
+
+    it('says "it" for one private track and "them" for several', async () => {
+      const performance = await createPerformance('Open Air', true)
+      const [choir, speech] = [await createTrack('Choir A', false), await createTrack('Speech C', false)]
+
+      const one = await refusal(link(choir._id, performance._id))
+      const several = await TrackPerformance.insertMany([
+        { track: choir._id, performance: performance._id, sortOrder: 1, startTime: 0 },
+        { track: speech._id, performance: performance._id, sortOrder: 2, startTime: 0 }
+      ]).then(
+        () => '',
+        (err: unknown) => (err instanceof Error ? err.message : '')
+      )
+
+      expect(one.errors.track.message).toContain('this track is private: Choir A. Make it public first, or add it to a private')
+      expect(several).toContain('these tracks are private: Choir A, Speech C. Make them public first, or add them to a private')
+    })
+
+    it('takes a single link given to insertMany without an array', async () => {
+      const performance = await createPerformance('Open Air', true)
+
+      await TrackPerformance.insertMany({
+        track: (await createTrack('Drone B', true))._id,
+        performance: performance._id,
+        sortOrder: 1,
+        startTime: 0
+      })
+      const error = await refusal(
+        TrackPerformance.insertMany({
+          track: (await createTrack('Choir A', false))._id,
+          performance: performance._id,
+          sortOrder: 2,
+          startTime: 0
+        })
+      )
+
+      expect(validationMessage(error)).toContain('Choir A')
+      expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(1)
+    })
+
+    it('answers a malformed id in insertMany as a value of the wrong type', async () => {
+      const performance = await createPerformance('Open Air', true)
+
+      const error = await refusal(
+        TrackPerformance.insertMany([{ track: 'not-an-id', performance: performance._id, sortOrder: 1, startTime: 0 }])
+      )
+
+      expect(error.errors.track).toBeInstanceOf(mongoose.Error.CastError)
+      expect(refusesValue(error)).toBe(true)
+    })
+
+    it('reports a missing field together with the rule when one insertMany breaks both', async () => {
+      const performance = await createPerformance('Open Air', true)
+
+      const error = await refusal(
+        TrackPerformance.insertMany([
+          { track: (await createTrack('Choir A', false))._id, performance: performance._id, sortOrder: 1, startTime: 0 },
+          { track: (await createTrack('Drone B', true))._id, performance: performance._id, startTime: 0 }
+        ])
+      )
+
+      expect(refusesValue(error)).toBe(true)
+      expect(validationMessage(error)).toContain('A place in the running order is required.')
+      expect(validationMessage(error)).toContain('Choir A')
       expect(await TrackPerformance.countDocuments({ performance: performance._id })).toBe(0)
     })
 
