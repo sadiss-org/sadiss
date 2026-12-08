@@ -89,6 +89,14 @@ git checkout -q fix
 git rebase -q master
 expect "branch rebased onto a newer master, force-pushed" "admin_client" "$(packages_checked --force fix)"
 
+# A branch with no commit in common with the default branch checks every package.
+new_clone orphan
+git checkout -q --orphan fresh
+echo 1 > notes.txt
+git add -A
+git commit -qm orphan
+expect "orphan branch, no base to compare with" "$(printf 'admin_client\nserver')" "$(packages_checked fresh)"
+
 # Deleting a remote branch checks nothing.
 expect "deleting a branch" "" "$(packages_checked --delete fix)"
 

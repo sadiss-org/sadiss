@@ -31,10 +31,17 @@ while read -r _local_ref local_commit _remote_ref remote_commit; do
   if [ "$remote_commit" != "$no_commit" ] && git merge-base --is-ancestor "$remote_commit" "$local_commit" 2>/dev/null; then
     base="$remote_commit"
   else
-    base="$(git merge-base "$local_commit" "$default_branch")"
+    base="$(git merge-base "$local_commit" "$default_branch" 2>/dev/null)"
+  fi
+  if [ -n "$base" ]; then
+    files="$(git diff --name-only "$base" "$local_commit")"
+  else
+    # Nothing to compare with (a branch with no history in common, or no default branch known):
+    # every file the pushed commit holds counts as changed, so every package is checked.
+    files="$(git ls-tree -r --name-only "$local_commit")"
   fi
   changed="$changed
-$(git diff --name-only "$base" "$local_commit")"
+$files"
 done
 changed="$(echo "$changed" | sed '/^$/d')"
 if [ -z "$changed" ]; then
