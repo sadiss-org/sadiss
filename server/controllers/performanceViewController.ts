@@ -1,19 +1,12 @@
-import { Request, Response } from 'express'
-import { SadissPerformance, visibleTo } from '../models/sadissPerformance'
+import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
+import { User } from '../models/user'
+import { performanceToSee } from '../services/access'
 
-export const getPerformanceWithTracks = async (req: Request, res: Response) => {
+export const getPerformanceWithTracks = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const performance = await SadissPerformance.findOne(
-      { _id: req.params.id, ...visibleTo(req.user!._id) },
-      'name creator tracks'
-    )
-      .populate('creator', 'username -_id')
-      .lean()
-
-    if (!performance) {
-      return res.status(404).json({ error: 'Performance not found' })
-    }
+    const performance = await performanceToSee(req.params.id, req.user!._id)
+    const creator = await User.findById(performance.creator, 'username -_id').lean()
 
     const trackPerformances = await TrackPerformance.find(
       { performance: performance._id, deleted: { $ne: true } },
@@ -48,8 +41,8 @@ export const getPerformanceWithTracks = async (req: Request, res: Response) => {
       return { ...track, trackPerformanceId, sortOrder, startTime }
     })
 
-    res.json({ performance: { ...performance, tracks } })
-  } catch (err) {
-    res.status(500).json({ Error: 'Failed fetching performance.' })
+    res.json({ performance: { _id: performance._id, name: performance.name, creator, tracks } })
+  } catch (error) {
+    next(error)
   }
 }

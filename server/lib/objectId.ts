@@ -1,4 +1,5 @@
 import { Types } from 'mongoose'
+import { InvalidInputError } from '../errors/InvalidInputError'
 
 /**
  * The ObjectId a value from a request names, or undefined if it names none. It
@@ -12,4 +13,13 @@ export const objectIdFrom = (value: unknown) => {
     return value
   }
   return typeof value === 'string' && /^[0-9a-f]{24}$/.test(value) ? new Types.ObjectId(value) : undefined
+}
+
+/** The ObjectId a request field names; fails with InvalidInputError, naming the field, if it names none. */
+export const requireObjectId = (value: unknown, field: string) => {
+  const id = objectIdFrom(value)
+  if (!id) {
+    throw new InvalidInputError(`Invalid ${field} provided.`)
+  }
+  return id
 }

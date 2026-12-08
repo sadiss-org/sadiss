@@ -90,8 +90,8 @@ describe('getPerformanceWithTracks', () => {
     const mockId = generateMockId()
 
     const res = await agent.get(`/api/performance/${mockId}`).expect(500)
-    expect(res.body).toEqual({ Error: 'Failed fetching performance.' })
-    expect(findOne).toHaveBeenCalledWith(expect.objectContaining({ _id: mockId.toString() }))
+    expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
+    expect(findOne).toHaveBeenCalledWith(expect.objectContaining({ _id: mockId }))
   })
 
   describe('whose performance it is', () => {
@@ -120,7 +120,7 @@ describe('getPerformanceWithTracks', () => {
       const res = await agent.get(`/api/performance/${_id}/with-tracks`)
 
       expect(res.status).toBe(404)
-      expect(res.body).toEqual({ error: 'Performance not found' })
+      expect(res.body).toEqual({ message: 'Performance not found.' })
     })
   })
 })

@@ -79,7 +79,7 @@ describe('performanceController test', () => {
       const res = await agent.get(`/api/performance/${_id}`)
 
       expect(res.status).toBe(404)
-      expect(res.body).toEqual({ error: 'Performance not found' })
+      expect(res.body).toEqual({ message: 'Performance not found.' })
     })
   })
 
@@ -135,18 +135,18 @@ describe('performanceController test', () => {
       const res = await agent.post('/api/performance/delete/123').send()
 
       expect(res.status).toBe(400)
-      expect(res.body).toEqual({ error: 'Invalid performance ID' })
+      expect(res.body).toEqual({ message: 'Invalid performanceId provided.' })
     })
 
     it('should return a 404 error if performance is not found', async () => {
       const res = await agent.post(`/api/performance/delete/${generateMockId()}`).send()
 
       expect(res.status).toBe(404)
-      expect(res.body).toEqual({ error: 'Performance not found' })
+      expect(res.body).toEqual({ message: 'Performance not found.' })
     })
 
     it('should return a 500 error if there is a server error', async () => {
-      vi.spyOn(SadissPerformance, 'findById').mockImplementationOnce(() => {
+      vi.spyOn(SadissPerformance, 'findOne').mockImplementationOnce(() => {
         throw new Error('Server error')
       })
 
@@ -180,18 +180,18 @@ describe('performanceController test', () => {
       const res = await agent.post('/api/performance/edit/123').send()
 
       expect(res.status).toBe(400)
-      expect(res.body).toEqual({ error: 'Invalid performance ID' })
+      expect(res.body).toEqual({ message: 'Invalid performanceId provided.' })
     })
 
     it('should return a 404 error if performance is not found', async () => {
       const res = await agent.post(`/api/performance/edit/${generateMockId()}`).send()
 
       expect(res.status).toBe(404)
-      expect(res.body).toEqual({ error: 'Performance not found' })
+      expect(res.body).toEqual({ message: 'Performance not found.' })
     })
 
     it('should return a 500 error if there is a server error', async () => {
-      vi.spyOn(SadissPerformance, 'findById').mockImplementationOnce(() => {
+      vi.spyOn(SadissPerformance, 'findOne').mockImplementationOnce(() => {
         throw new Error('Server error')
       })
 
@@ -210,6 +210,35 @@ describe('performanceController test', () => {
       const updatedPerformance = await SadissPerformance.findById(performanceId)
       expect(updatedPerformance).toBeDefined()
       expect(updatedPerformance!.name).toBe('Updated Performance')
+    })
+  })
+
+  // Someone else's public performance can be seen but not changed: 403. Their private
+  // one cannot be seen, so it is answered as if it did not exist: 404.
+  describe.each([
+    { kind: 'public', isPublic: true, status: 403, body: { message: 'Only its creator may change this performance.' } },
+    { kind: 'private', isPublic: false, status: 404, body: { message: 'Performance not found.' } }
+  ])("someone else's $kind performance", ({ isPublic, status, body }) => {
+    const someoneElsesPerformance = () => SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic })
+
+    it(`cannot be edited: ${status}`, async () => {
+      const { _id } = await someoneElsesPerformance()
+
+      const res = await agent.post(`/api/performance/edit/${_id}`).send({ name: 'renamed' })
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect((await SadissPerformance.findById(_id))!.name).toBe('not mine')
+    })
+
+    it(`cannot be deleted: ${status}`, async () => {
+      const { _id } = await someoneElsesPerformance()
+
+      const res = await agent.post(`/api/performance/delete/${_id}`)
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect((await SadissPerformance.findById(_id))!.deleted).toBeUndefined()
     })
   })
 })

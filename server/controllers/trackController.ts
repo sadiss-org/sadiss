@@ -5,10 +5,11 @@ import { Multer } from 'multer' // Don't remove this line
 type File = Express.Multer.File
 import { chunk } from '../tools'
 import { convertSrtToJson } from '../tools/convertSrtToJson'
-import mongoose, { Types } from 'mongoose'
-import { objectIdFrom } from '../lib/objectId'
+import mongoose from 'mongoose'
+import { requireObjectId } from '../lib/objectId'
 import { TtsJson } from '../types'
-import { trackSchema, trackVisibleTo } from '../models/track'
+import { trackSchema } from '../models/track'
+import { performanceToChange, trackToChange, trackToSee } from '../services/access'
 import { TrackPerformance } from '../models'
 import { createSession, startSession, stopSession } from '../services/playbackService'
 import path from 'path'
@@ -18,8 +19,8 @@ import {
   createTrack,
   createTrackZip,
   getTrackDataForDownload,
-  getTracksByCreatorId,
   loadTrackForPlayback,
+  tracksVisibleTo,
   uploadTrackFromJson
 } from '../services/trackService'
 import { InvalidInputError } from '../errors/InvalidInputError'
@@ -40,15 +41,10 @@ export const handleLoadTrackForPlayback = async (req: Request, res: Response, ne
   const { trackId, performanceId } = req.body
 
   try {
-    if (!objectIdFrom(trackId)) {
-      throw new InvalidInputError('Invalid trackId provided.')
-    }
+    const track = requireObjectId(trackId, 'trackId')
+    const performance = await performanceToChange(performanceId, req.user!._id)
 
-    if (!objectIdFrom(performanceId)) {
-      throw new InvalidInputError('Invalid performanceId provided.')
-    }
-
-    const result = await loadTrackForPlayback(trackId, performanceId)
+    const result = await loadTrackForPlayback(track, performance._id)
 
     return res.status(200).json(result)
   } catch (error) {
@@ -65,15 +61,10 @@ export const startTrack = async (req: Request, res: Response, next: NextFunction
   const startTime = Date.now() / 1000
 
   try {
-    if (!objectIdFrom(trackId)) {
-      throw new InvalidInputError('Invalid trackId provided.')
-    }
+    const track = requireObjectId(trackId, 'trackId')
+    const performance = await performanceToChange(performanceId, req.user!._id)
 
-    if (!objectIdFrom(performanceId)) {
-      throw new InvalidInputError('Invalid performanceId provided.')
-    }
-
-    const session = await createSession(trackId, performanceId, Boolean(loop))
+    const session = await createSession(track, performance._id, Boolean(loop))
 
     const trackStarted = startSession(session, startTime, req.wss)
     if (trackStarted) {
@@ -86,18 +77,9 @@ export const startTrack = async (req: Request, res: Response, next: NextFunction
   }
 }
 
-export const deleteTrack = async (req: Request, res: Response) => {
+export const deleteTrack = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const track = await Track.findById(req.params.id)
-
-    if (!track) {
-      return res.status(404).json({ error: 'Track not found' })
-    }
-
-    // Check if user owns track
-    if (track.creator.toString() !== req.user!._id.toString()) {
-      return res.status(401).json({ error: 'Unauthorized' })
-    }
+    const track = await trackToChange(req.params.id, req.user!._id)
 
     // Soft delete TrackPerformances, if any
     const trackPerformances = await TrackPerformance.find({ track })
@@ -116,34 +98,25 @@ export const deleteTrack = async (req: Request, res: Response) => {
 
     res.status(200).json({ message: 'Track deleted' })
   } catch (error) {
-    res.status(500).json({ error: 'Server error' })
+    next(error)
   }
 }
 
 export const getTracks = async (req: Request, res: Response) => {
   try {
-    const allTracks = await getTracksByCreatorId(req.user!._id)
+    const allTracks = await tracksVisibleTo(req.user!._id)
     res.json({ tracks: allTracks })
   } catch (err) {
     res.status(500).json({ Error: 'Failed fetching tracks.' })
   }
 }
 
-export const getTrack = async (req: Request, res: Response) => {
+// Answers with a list holding the one track.
+export const getTrack = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const track = await Track.find(
-      { _id: req.params.id, ...trackVisibleTo(req.user!._id) },
-      '_id name notes mode waveform ttsRate partialFile ttsFiles'
-    )
-
-    if (!track.length) {
-      res.status(404).json({ error: 'Track not found' })
-      return
-    }
-    res.json(track)
-  } catch (err) {
-    logger.error('Failed getting track with:', err)
-    res.status(500).json({ Error: 'Failed fetching track.' })
+    res.json([await trackToSee(req.params.id, req.user!._id, '_id name notes mode waveform ttsRate partialFile ttsFiles')])
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -321,23 +294,9 @@ const deleteUploads = (files: { path: string }[]) => {
   }
 }
 
-export const editTrack = async (req: Request, res: Response) => {
+export const editTrack = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!objectIdFrom(req.params.id)) {
-      res.status(400).send({ error: 'Invalid track id.' })
-      return
-    }
-
-    const track = await Track.findById(req.params.id)
-    if (!track) {
-      res.status(404).send({ error: 'Track not found.' })
-      return
-    }
-
-    if (track.creator.toString() !== req.user!._id.toString()) {
-      res.status(403).send({ error: 'Forbidden.' })
-      return
-    }
+    const track = await trackToChange(req.params.id, req.user!._id)
 
     const patch = pickEditableTrackFields(req.body)
 
@@ -378,15 +337,15 @@ export const editTrack = async (req: Request, res: Response) => {
 
     track.save((err, updatedTrack) => {
       if (err instanceof mongoose.Error.ValidationError && err.errors.ttsRate) {
-        res.status(400).send({ error: ttsRateMessage })
+        res.status(400).send({ message: ttsRateMessage })
       } else if (err) {
-        res.status(500).send({ error: err.message })
+        next(err)
       } else {
         res.json(updatedTrack)
       }
     })
-  } catch (err) {
-    res.status(500).json({ error: 'Server error' })
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -397,11 +356,17 @@ const editableTrackFields = ['name', 'notes', 'mode', 'waveform', 'ttsRate', 'is
 const pickEditableTrackFields = (body: Record<string, unknown>) =>
   Object.fromEntries(editableTrackFields.filter((field) => field in body).map((field) => [field, body[field]]))
 
-export const stopTrack = (req: Request, res: Response) => {
-  if (stopSession(req.body.performanceId)) {
-    res.send({ message: 'Track stopped.' })
-  } else {
-    res.status(404).send({ message: 'Performance not found.' })
+export const stopTrack = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const performance = await performanceToChange(req.body.performanceId, req.user!._id)
+
+    if (stopSession(performance._id)) {
+      res.send({ message: 'Track stopped.' })
+    } else {
+      res.status(404).send({ message: 'Nothing is playing in this performance.' })
+    }
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -439,12 +404,7 @@ const writeFramesFile = (midiVoices: MidiVoiceUpload[], framesPath: string) => {
 
 export const downloadTrack = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!objectIdFrom(req.params.trackId)) {
-      res.status(400).send({ error: 'Invalid track id.' })
-      return
-    }
-
-    const trackDataForDownload = await getTrackDataForDownload(new Types.ObjectId(req.params.trackId), req.user!._id)
+    const trackDataForDownload = await getTrackDataForDownload(req.params.trackId, req.user!._id)
 
     const zipFilePath = await createTrackZip(trackDataForDownload)
 

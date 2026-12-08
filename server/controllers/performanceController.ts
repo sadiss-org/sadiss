@@ -1,6 +1,6 @@
-import { Response, Request } from 'express'
-import { objectIdFrom } from '../lib/objectId'
-import { SadissPerformance, mayChange, visibleTo } from '../models/sadissPerformance'
+import { NextFunction, Response, Request } from 'express'
+import { SadissPerformance } from '../models/sadissPerformance'
+import { performanceToChange, performanceToSee, visibleTo } from '../services/access'
 import { User } from '../models/user'
 import { TrackPerformance } from '../models'
 
@@ -68,30 +68,21 @@ export const getOwnPerformances = async (req: Request, res: Response) => {
   }
 }
 
-export const getPerformance = async (req: Request, res: Response) => {
+export const getPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!objectIdFrom(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid performance ID' })
-    }
-
-    const performance = await SadissPerformance.findOne({ _id: req.params.id, ...visibleTo(req.user!._id) })
-
-    if (!performance) {
-      return res.status(404).json({ error: 'Performance not found' })
-    }
-
-    let performanceWithUsername
+    const performance = await performanceToSee(req.params.id, req.user!._id)
     const user = await User.findById(performance.creator, 'username').lean()
-    performanceWithUsername = {
-      _id: performance._id,
-      name: performance.name,
-      username: user?.username,
-      isPublic: performance.isPublic
-    }
 
-    res.json({ performance: performanceWithUsername })
-  } catch (err) {
-    res.status(500).json({ Error: 'Failed fetching performance.' })
+    res.json({
+      performance: {
+        _id: performance._id,
+        name: performance.name,
+        username: user?.username,
+        isPublic: performance.isPublic
+      }
+    })
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -117,21 +108,9 @@ export const createPerformance = async (req: Request, res: Response) => {
   }
 }
 
-export const deletePerformance = async (req: Request, res: Response) => {
+export const deletePerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!objectIdFrom(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid performance ID' })
-    }
-
-    const performance = await SadissPerformance.findById(req.params.id)
-
-    if (!performance) {
-      return res.status(404).json({ error: 'Performance not found' })
-    }
-
-    if (!mayChange(req.user!._id, performance)) {
-      return res.status(401).json({ error: 'Unauthorized' })
-    }
+    const performance = await performanceToChange(req.params.id, req.user!._id)
 
     // Soft delete trackperformances
     const trackPerformances = await TrackPerformance.find({ performance: performance._id })
@@ -150,25 +129,13 @@ export const deletePerformance = async (req: Request, res: Response) => {
 
     res.status(200).json({ message: 'Performance deleted' })
   } catch (error) {
-    res.status(500).json({ error: 'Server error' })
+    next(error)
   }
 }
 
-export const editPerformance = async (req: Request, res: Response) => {
+export const editPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (!objectIdFrom(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid performance ID' })
-    }
-
-    const performance = await SadissPerformance.findById(req.params.id)
-
-    if (!performance) {
-      return res.status(404).json({ error: 'Performance not found' })
-    }
-
-    if (!mayChange(req.user!._id, performance)) {
-      return res.status(401).json({ error: 'Unauthorized' })
-    }
+    const performance = await performanceToChange(req.params.id, req.user!._id)
 
     const { name, isPublic } = req.body
 
@@ -184,6 +151,6 @@ export const editPerformance = async (req: Request, res: Response) => {
 
     res.status(200).json({ message: 'Performance updated' })
   } catch (error) {
-    res.status(500).json({ error: 'Server error' })
+    next(error)
   }
 }

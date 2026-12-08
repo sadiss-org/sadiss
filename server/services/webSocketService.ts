@@ -13,7 +13,8 @@ import { SadissWebSocketServer, SadissWebSocket } from '../lib/SadissWebsocket'
 import { AdminRegistrationMessage, readInboundMessage } from '../lib/inboundMessage'
 import { authenticatedUserId } from '../lib/adminAuth'
 import { objectIdFrom } from '../lib/objectId'
-import { SadissPerformance, visibleTo } from '../models/sadissPerformance'
+import { SadissPerformance } from '../models/sadissPerformance'
+import { visibleTo } from './access'
 import {
   DEFAULT_TICK_MS,
   LIMITS_FOR_A_QUIET_PEER,

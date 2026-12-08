@@ -1,7 +1,7 @@
 import { Types } from 'mongoose'
 import { NotFoundError } from '../errors/NotFoundError'
 import { Track } from '../models'
-import { trackVisibleTo } from '../models/track'
+import { trackToSee, visibleTo } from './access'
 import { readAndParseChunkFile } from './fileService'
 import { ProcessingError } from '../errors/ProcessingError'
 import { getFrames } from './playbackService'
@@ -16,9 +16,10 @@ import axios from 'axios'
 import { trackRepository } from '../repositories/TrackRepository'
 import { trackPerformanceRepository } from '../repositories/TrackPerformanceRepository'
 
-export async function getTracksByCreatorId(creatorId: Types.ObjectId) {
+/** Every track the account may see, with its creator's username. */
+export async function tracksVisibleTo(userId: Types.ObjectId) {
   return await Track.find(
-    trackVisibleTo(creatorId),
+    visibleTo(userId),
     '_id name notes mode waveform ttsRate creator isPublic partialFile ttsFiles trackLengthInChunks'
   )
     .populate('creator', 'username') // Populate the 'creator' field with 'username'
@@ -47,17 +48,12 @@ export async function loadTrackForPlayback(trackId: Types.ObjectId, performanceI
 }
 
 /** A track's data for its download zip, if the account may see the track. */
-export async function getTrackDataForDownload(trackId: Types.ObjectId, userId: Types.ObjectId) {
-  const track = await Track.findOne(
-    { _id: trackId, ...trackVisibleTo(userId) },
+export async function getTrackDataForDownload(trackId: unknown, userId: Types.ObjectId) {
+  return trackToSee(
+    trackId,
+    userId,
     '-_id name mode notes ttsInstructions ttsLangs waveform ttsRate ttsFiles partialFile isPublic creator'
   )
-
-  if (!track) {
-    throw new NotFoundError('Track not found.')
-  }
-
-  return track
 }
 
 /** Builds the zip a track is downloaded as, in the server's public folder, and resolves with its path. */

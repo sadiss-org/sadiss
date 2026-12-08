@@ -46,7 +46,7 @@ describe('trackController test', () => {
     it('should return 404 if track not found', async () => {
       const nonExistantTrackId = generateMockId()
       const res = await agent.get(`/api/track/${nonExistantTrackId}`)!.expect(404)
-      expect(res.body.error).toBe('Track not found')
+      expect(res.body.message).toBe('Track not found.')
     })
 
     it('should return track if track found', async () => {
@@ -86,7 +86,7 @@ describe('trackController test', () => {
       const res = await agent.get(`/api/track/${track._id}`)
 
       expect(res.status).toBe(404)
-      expect(res.body).toEqual({ error: 'Track not found' })
+      expect(res.body).toEqual({ message: 'Track not found.' })
     })
   })
 
@@ -644,7 +644,7 @@ describe('trackController test', () => {
       })
 
       const res = await agent.post(`/api/track/edit/${track._id}`).expect(500)
-      expect(res.body.error).toBe('Server error')
+      expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
     })
   })
 
@@ -662,7 +662,7 @@ describe('trackController test', () => {
 
       // Check that track is no longer in response when getting tracks
       const trackResGet = await agent.get(`/api/track/${tracks[0]._id}`).expect(404)
-      expect(trackResGet.body.error).toBe('Track not found')
+      expect(trackResGet.body.message).toBe('Track not found.')
 
       // Check that track is still in DB, with correct deletion related fields
       const trackInDb = await Track.findById(tracks[0]._id)
@@ -684,18 +684,7 @@ describe('trackController test', () => {
     it('should return 404 if track not found', async () => {
       const nonExistantTrackId = generateMockId()
       const resDelete = await agent.post(`/api/track/delete/${nonExistantTrackId}`).expect(404)
-      expect(resDelete.body.error).toBe('Track not found')
-    })
-
-    it('should return 401 if user is not owner of track', async () => {
-      // Create track with different user
-      const track = await new Track({
-        name: 'test track',
-        mode: 'choir',
-        waveform: 'sine',
-        creator: generateMockId(),
-        isPublic: true
-      }).save()
+      expect(resDelete.body.message).toBe('Track not found.')
     })
 
     it('should return 500 if trackperformance delete fails', async () => {
@@ -703,10 +692,10 @@ describe('trackController test', () => {
         throw new Error('Server error')
       })
 
-      vi.spyOn(Track, 'findById').mockImplementationOnce(mockFindById)
+      vi.spyOn(Track, 'findOne').mockImplementationOnce(mockFindById)
 
       const resDelete = await agent.post(`/api/track/delete/${generateMockId()}`).expect(500)
-      expect(resDelete.body.error).toBe('Server error')
+      expect(resDelete.body).toEqual({ message: 'An unexpected error occurred.' })
     })
   })
 
@@ -719,7 +708,7 @@ describe('trackController test', () => {
 
     it('should return 400 if no performanceId provided', async () => {
       const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId() }).expect(400)
-      expect(res.body).toEqual({ error: 'Invalid input data' })
+      expect(res.body).toEqual({ message: 'Invalid performanceId provided.' })
     })
 
     it('should return 400 if invalid trackId provided', async () => {
@@ -730,7 +719,7 @@ describe('trackController test', () => {
 
     it('should return 400 if invalid performanceId provided', async () => {
       const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId(), performanceId: 'invalidId' }).expect(400)
-      expect(res.body).toEqual({ error: 'Invalid input data' })
+      expect(res.body).toEqual({ message: 'Invalid performanceId provided.' })
     })
 
     it('should return 404 if track not found', async () => {
@@ -744,7 +733,7 @@ describe('trackController test', () => {
         .post(`/api/track/load`)
         .send({ trackId: generateMockId(), performanceId: generateMockId() })
         .expect(404)
-      expect(res.body).toEqual({ error: 'Performance not found' })
+      expect(res.body).toEqual({ message: 'Performance not found.' })
     })
 
     it('should return 200 and trackLengthInChunks if track found and performance activePerformance created', async () => {
@@ -770,49 +759,79 @@ describe('trackController test', () => {
     })
   })
 
-  describe("playback of someone else's performance", () => {
-    const unauthorized = { error: 'Unauthorized' }
-
-    /** A public performance another account created, with one track in it. */
+  // Someone else's public performance can be seen but not played: 403. Their private
+  // one cannot be seen, so it is answered as if it did not exist: 404.
+  describe.each([
+    { kind: 'public', isPublic: true, status: 403, body: { message: 'Only its creator may change this performance.' } },
+    { kind: 'private', isPublic: false, status: 404, body: { message: 'Performance not found.' } }
+  ])("playback of someone else's $kind performance", ({ isPublic, status, body }) => {
+    /** A performance another account created, with one track in it. */
     const someoneElsesTrackPerformance = async () => {
-      const performance = await SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic: true })
+      const performance = await SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic })
       const track = await createTestTrack()
       await TrackPerformance.create({ track: track._id, performance: performance._id, sortOrder: 1, startTime: 0 })
       return { trackId: track._id, performanceId: performance._id }
     }
 
-    it('cannot be loaded', async () => {
+    it(`cannot be loaded: ${status}`, async () => {
       const { trackId, performanceId } = await someoneElsesTrackPerformance()
 
       const res = await agent.post('/api/track/load').send({ trackId, performanceId })
 
-      expect(res.status).toBe(401)
-      expect(res.body).toEqual(unauthorized)
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
     })
 
-    it('cannot be started', async () => {
+    it(`cannot be started: ${status}`, async () => {
       const { trackId, performanceId } = await someoneElsesTrackPerformance()
 
       const res = await agent.post('/api/track/start').send({ trackId, performanceId })
 
-      expect(res.status).toBe(401)
-      expect(res.body).toEqual(unauthorized)
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
       expect(getSession(performanceId)).toBeUndefined()
     })
 
-    it('cannot be stopped', async () => {
+    it(`cannot be stopped: ${status}`, async () => {
       const { trackId, performanceId } = await someoneElsesTrackPerformance()
       startSession(await createSession(trackId, performanceId, false), Date.now() / 1000, global.testWss)
 
       try {
         const res = await agent.post('/api/track/stop').send({ performanceId })
 
-        expect(res.status).toBe(401)
-        expect(res.body).toEqual(unauthorized)
+        expect(res.status).toBe(status)
+        expect(res.body).toEqual(body)
         expect(getSession(performanceId)?.isRunning()).toBe(true)
       } finally {
         stopSession(performanceId)
       }
+    })
+  })
+
+  // Someone else's public track can be seen but not changed: 403. Their private one
+  // cannot be seen, so it is answered as if it did not exist: 404.
+  describe.each([
+    { kind: 'public', isPublic: true, status: 403, body: { message: 'Only its creator may change this track.' } },
+    { kind: 'private', isPublic: false, status: 404, body: { message: 'Track not found.' } }
+  ])("someone else's $kind track", ({ isPublic, status, body }) => {
+    it(`cannot be edited: ${status}`, async () => {
+      const track = await someoneElsesTrack(isPublic)
+
+      const res = await agent.post(`/api/track/edit/${track._id}`).send({ name: 'renamed' })
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect((await Track.findById(track._id))!.name).toBe('not mine')
+    })
+
+    it(`cannot be deleted: ${status}`, async () => {
+      const track = await someoneElsesTrack(isPublic)
+
+      const res = await agent.post(`/api/track/delete/${track._id}`)
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect((await Track.findById(track._id))!.deleted).toBeUndefined()
     })
   })
 

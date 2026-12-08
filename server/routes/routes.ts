@@ -1,12 +1,6 @@
 import express from 'express'
 import passport from 'passport'
 import { authenticateToken } from '../auth'
-import {
-  validatePerformanceAccess,
-  validateTrackPerformanceAccess,
-  validateTrackPerformancesAccess
-} from '../middlewares/validatePerformanceAccess'
-import { validateTrackAccess } from '../middlewares/validateTrackAccess'
 import { validateLoginInput } from '../middlewares/validateLoginInput'
 import {
   deleteTrack,
@@ -61,13 +55,13 @@ router.get('/api/track/:id', getTrack)
 router.post('/api/track/delete/:id', deleteTrack)
 
 // Start track
-router.post('/api/track/start', validatePerformanceAccess, startTrack)
+router.post('/api/track/start', startTrack)
 
 // Stop track
-router.post('/api/track/stop', validatePerformanceAccess, stopTrack)
+router.post('/api/track/stop', stopTrack)
 
 // Load track for playback
-router.post('/api/track/load', validatePerformanceAccess, handleLoadTrackForPlayback)
+router.post('/api/track/load', handleLoadTrackForPlayback)
 
 // Download track
 router.get('/api/track/download/:trackId', downloadTrack)
@@ -96,13 +90,13 @@ router.post('/api/performance/edit/:id', editPerformance)
 
 /* TRACKPERFORMANCE */
 // Add track to performance
-router.post('/api/add-tracks-to-performance', validatePerformanceAccess, validateTrackAccess, addTracksToPerformance)
+router.post('/api/add-tracks-to-performance', addTracksToPerformance)
 // Update sortOrder of trackPerformance
-router.post('/api/track-performance/update-order', validateTrackPerformancesAccess, updateTrackPerformanceOrder)
+router.post('/api/track-performance/update-order', updateTrackPerformanceOrder)
 
-router.post('/api/track-performance/set-start-time', validateTrackPerformanceAccess, updateStartTime)
+router.post('/api/track-performance/set-start-time', updateStartTime)
 
-router.post('/api/track-performance/delete', validateTrackPerformanceAccess, deleteTrackFromPerformance)
+router.post('/api/track-performance/delete', deleteTrackFromPerformance)
 
 /* PERFORMANCE VIEW */
 // Get performance with tracks

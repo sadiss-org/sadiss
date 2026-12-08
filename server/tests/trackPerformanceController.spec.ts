@@ -82,6 +82,41 @@ describe('trackPerformanceController test', () => {
       expect(await TrackPerformance.countDocuments({ track: trackId, performance: performanceId })).toBe(2)
     })
 
+    it('can add the same track twice to a public performance', async () => {
+      const { _id: trackId } = await createTestTrack()
+      const performanceId = await createTestPerformance(true)
+
+      await agent
+        .post('/api/add-tracks-to-performance')
+        .send({ trackIds: [trackId, trackId], performanceId })
+        .expect(201)
+
+      expect(await TrackPerformance.countDocuments({ track: trackId, performance: performanceId })).toBe(2)
+    })
+
+    it('should return a 400 error if trackIds is not a list of ids', async () => {
+      const performanceId = await createTestPerformance()
+
+      await agent.post('/api/add-tracks-to-performance').send({ trackIds: 'abc', performanceId }).expect(400)
+      await agent
+        .post('/api/add-tracks-to-performance')
+        .send({ trackIds: [{}], performanceId })
+        .expect(400)
+      expect(await TrackPerformance.countDocuments({ performance: performanceId })).toBe(0)
+    })
+
+    it('should return a 404 error for a deleted track', async () => {
+      const { _id: trackId } = await createTestTrack()
+      await Track.updateOne({ _id: trackId }, { deleted: true })
+      const performanceId = await createTestPerformance()
+
+      const res = await agent.post('/api/add-tracks-to-performance').send({ trackIds: [trackId], performanceId })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'One or more tracks not found' })
+      expect(await TrackPerformance.countDocuments({ performance: performanceId })).toBe(0)
+    })
+
     it('should return a 400 error if no performanceId is provided', async () => {
       const track = await createTestTrack()
       const trackPerformanceData = { track: track }
@@ -246,13 +281,13 @@ describe('trackPerformanceController test', () => {
     })
   })
 
-  // Public, because a public performance is one the logged-in account can see but
-  // still may not change.
-  describe("someone else's performance", () => {
-    const unauthorized = { error: 'Unauthorized' }
-
-    const someoneElsesPerformance = () =>
-      SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic: true })
+  // Someone else's public performance can be seen but not changed: 403. Their private
+  // one cannot be seen, so it is answered as if it did not exist: 404.
+  describe.each([
+    { kind: 'public', isPublic: true, status: 403, body: { message: 'Only its creator may change this performance.' } },
+    { kind: 'private', isPublic: false, status: 404, body: { message: 'Performance not found.' } }
+  ])("someone else's $kind performance", ({ isPublic, status, body }) => {
+    const someoneElsesPerformance = () => SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic })
 
     const someoneElsesTrackPerformance = async () => {
       const performance = await someoneElsesPerformance()
@@ -260,18 +295,18 @@ describe('trackPerformanceController test', () => {
       return TrackPerformance.create({ track: trackId, performance: performance._id, sortOrder: 1, startTime: 0 })
     }
 
-    it('cannot have tracks added to it', async () => {
+    it(`cannot have tracks added to it: ${status}`, async () => {
       const { _id: performanceId } = await someoneElsesPerformance()
       const { _id: trackId } = await createTestTrack()
 
       const res = await agent.post('/api/add-tracks-to-performance').send({ trackIds: [trackId], performanceId })
 
-      expect(res.status).toBe(401)
-      expect(res.body).toEqual(unauthorized)
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
       expect(await TrackPerformance.countDocuments({ performance: performanceId })).toBe(0)
     })
 
-    it('cannot have its tracks reordered, even alongside a track of a performance of ones own', async () => {
+    it(`cannot have its tracks reordered, even alongside a track of a performance of ones own: ${status}`, async () => {
       const theirs = await someoneElsesTrackPerformance()
       const { trackPerformances } = await createTestTrackPerformance()
       const mine = trackPerformances[0]
@@ -283,37 +318,50 @@ describe('trackPerformanceController test', () => {
         ]
       })
 
-      expect(res.status).toBe(401)
-      expect(res.body).toEqual(unauthorized)
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
       expect((await TrackPerformance.findById(theirs._id))!.sortOrder).toBe(1)
       expect((await TrackPerformance.findById(mine._id))!.sortOrder).toBe(mine.sortOrder)
     })
 
-    it('cannot have the start time of a track set', async () => {
+    it(`cannot have the start time of a track set: ${status}`, async () => {
       const theirs = await someoneElsesTrackPerformance()
 
       const res = await agent
         .post('/api/track-performance/set-start-time')
         .send({ trackPerformanceId: theirs._id, startTime: 10 })
 
-      expect(res.status).toBe(401)
-      expect(res.body).toEqual(unauthorized)
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
       expect((await TrackPerformance.findById(theirs._id))!.startTime).toBe(0)
     })
 
-    it('cannot have a track removed', async () => {
+    it(`cannot have a track removed: ${status}`, async () => {
       const theirs = await someoneElsesTrackPerformance()
 
       const res = await agent.post('/api/track-performance/delete').send({ trackPerformanceId: theirs._id })
 
-      expect(res.status).toBe(401)
-      expect(res.body).toEqual(unauthorized)
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
       expect((await TrackPerformance.findById(theirs._id))!.deleted).toBeUndefined()
     })
   })
 
+  describe('a deleted performance of ones own', () => {
+    it('cannot have tracks added to it: 404', async () => {
+      const performanceId = await createTestPerformance()
+      await SadissPerformance.updateOne({ _id: performanceId }, { deleted: true })
+      const { _id: trackId } = await createTestTrack()
+
+      const res = await agent.post('/api/add-tracks-to-performance').send({ trackIds: [trackId], performanceId })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'Performance not found.' })
+    })
+  })
+
   describe("someone else's private track", () => {
-    it('cannot be added to a performance of ones own', async () => {
+    it('cannot be added to a performance of ones own, and is answered as if it did not exist', async () => {
       const performanceId = await createTestPerformance(false)
       const track = await Track.create({
         name: 'not mine',
@@ -325,8 +373,8 @@ describe('trackPerformanceController test', () => {
 
       const res = await agent.post('/api/add-tracks-to-performance').send({ trackIds: [track._id], performanceId })
 
-      expect(res.status).toBe(401)
-      expect(res.body).toEqual({ error: 'Unauthorized' })
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'One or more tracks not found' })
       expect(await TrackPerformance.countDocuments({ performance: performanceId })).toBe(0)
     })
   })

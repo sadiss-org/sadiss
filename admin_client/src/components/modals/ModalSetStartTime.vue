@@ -45,7 +45,7 @@ const handleSetStartTimeClick = async () => {
     console.log(response.data)
   } catch (error: any) {
     console.log(error)
-    errorMessage.value = error.response.data.error
+    errorMessage.value = error.response.data.message
   }
 }
 </script>
