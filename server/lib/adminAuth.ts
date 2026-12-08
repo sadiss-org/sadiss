@@ -15,7 +15,7 @@
  */
 
 import { IncomingMessage } from 'http'
-import { verifyToken } from '../services/authService'
+import { LOGIN_COOKIE, verifyToken } from '../services/authService'
 
 /** The value of one cookie from a `Cookie` header, if it is there. */
 export const readCookie = (header: string | undefined, name: string) =>
@@ -27,6 +27,6 @@ export const readCookie = (header: string | undefined, name: string) =>
 
 /** The account this upgrade request was made by, empty if it carried no valid login. */
 export const authenticatedUserId = (request: IncomingMessage) => {
-  const token = readCookie(request.headers.cookie, 'jwt')
+  const token = readCookie(request.headers.cookie, LOGIN_COOKIE)
   return (token && verifyToken(token)) || ''
 }

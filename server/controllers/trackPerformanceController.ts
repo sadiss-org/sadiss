@@ -1,43 +1,30 @@
 import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
-import { SadissPerformance, Track } from '../models'
-import { Types } from 'mongoose'
-import { isValidObjectId } from 'mongoose'
 import { setStartTime } from '../services/trackPerformanceService'
-import { InvalidInputError, ProcessingError } from '../errors'
+import { TRACK_PLAYING, removeWithLinks } from '../services/removal'
+import { performanceToChange, requireTracksToSee, trackPerformanceToChange } from '../services/access'
+import { requireObjectId } from '../lib/objectId'
+import { InvalidInputError } from '../errors'
 
 export const addTracksToPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { trackIds, performanceId } = req.body
 
-    if (!performanceId || !isValidObjectId(performanceId)) {
-      return res.status(400).send({ error: 'Please provide a valid performanceId' })
+    const performance = await performanceToChange(performanceId, req.user!._id)
+
+    if (!Array.isArray(trackIds) || !trackIds.length) {
+      throw new InvalidInputError('Please provide at least one track')
     }
+    const tracks = trackIds.map((trackId: unknown) => requireObjectId(trackId, 'trackId'))
+    await requireTracksToSee(tracks, req.user!._id)
 
-    if (!trackIds || !trackIds.length) {
-      return res.status(400).send({ error: 'Please provide at least one track' })
-    }
-
-    const performance = await SadissPerformance.findById(performanceId)
-
-    if (!performance) {
-      return res.status(404).send({ error: 'Performance not found' })
-    }
-
-    // The same track may be added more than once, so each id counts once.
-    const distinctTrackIds = new Set(trackIds.map(String))
-    const tracksFound = await Track.countDocuments({ _id: { $in: [...distinctTrackIds] }, deleted: { $ne: true } })
-    if (tracksFound !== distinctTrackIds.size) {
-      return res.status(404).send({ error: 'One or more tracks not found' })
-    }
-
-    const trackPerformancesCount = await TrackPerformance.countDocuments({ performance: performanceId })
+    const trackPerformancesCount = await TrackPerformance.countDocuments({ performance: performance._id })
     let sortOrder = trackPerformancesCount + 1
     const startTime = 0
 
-    const trackPerformances = trackIds.map((trackId: string) => ({
-      track: trackId,
-      performance: performanceId,
+    const trackPerformances = tracks.map((track) => ({
+      track,
+      performance: performance._id,
       sortOrder: sortOrder++,
       startTime
     }))
@@ -53,117 +40,69 @@ export const addTracksToPerformance = async (req: Request, res: Response, next: 
   }
 }
 
-export const updateTrackPerformanceOrder = async (req: Request, res: Response) => {
+/** A sortOrder is a whole number from 1 up. */
+const isSortOrder = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1
+
+export const updateTrackPerformanceOrder = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    interface TrackPerformanceIdAndSortOrder {
-      trackPerformanceId: Types.ObjectId
-      sortOrder: number
+    const { trackPerformances }: { trackPerformances: unknown } = req.body
+
+    if (!Array.isArray(trackPerformances)) {
+      throw new InvalidInputError('Please provide the list of track performances to reorder.')
     }
 
-    const { trackPerformances }: { trackPerformances: TrackPerformanceIdAndSortOrder[] } = req.body
+    // The whole list is read and checked before anything is written, so a
+    // request with one entry that is invalid or may not be changed changes nothing.
+    const entries = trackPerformances.map((entry: { trackPerformanceId?: unknown; sortOrder?: unknown } | null) => {
+      const sortOrder = entry?.sortOrder
+      if (!isSortOrder(sortOrder)) {
+        throw new InvalidInputError('Each sortOrder must be a whole number from 1 up.')
+      }
+      return { trackPerformanceId: requireObjectId(entry?.trackPerformanceId, 'trackPerformanceId'), sortOrder }
+    })
 
-    // Check if the provided data is valid
-    const someInputDataIsInvalid = trackPerformances.some(
-      (trackPerformance: TrackPerformanceIdAndSortOrder) =>
-        !trackPerformance.trackPerformanceId ||
-        !trackPerformance.sortOrder ||
-        !isValidObjectId(trackPerformance.trackPerformanceId)
-    )
-    if (someInputDataIsInvalid) {
-      return res.status(400).send({ error: 'Invalid input data' })
+    const changes = []
+    for (const { trackPerformanceId, sortOrder } of entries) {
+      changes.push({ trackPerformance: await trackPerformanceToChange(trackPerformanceId, req.user!._id), sortOrder })
     }
 
-    // Update the sortOrder of each trackPerformance
-    for (const trackPerformance of trackPerformances) {
-      await TrackPerformance.findByIdAndUpdate(trackPerformance.trackPerformanceId, {
-        sortOrder: trackPerformance.sortOrder
-      })
+    for (const { trackPerformance, sortOrder } of changes) {
+      trackPerformance.sortOrder = sortOrder
+      await trackPerformance.save()
     }
 
     res.status(200).send({ message: 'Track performance order updated' })
-  } catch (error: any) {
-    res.status(500).send({ error: `Server error: ${error}` })
+  } catch (error) {
+    next(error)
   }
 }
 
-export const deleteTrackFromPerformance = async (req: Request, res: Response) => {
+export const deleteTrackFromPerformance = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { trackPerformanceId } = req.body
+    const trackPerformance = await trackPerformanceToChange(req.body.trackPerformanceId, req.user!._id)
 
-    // Check if the provided data is valid
-    if (!trackPerformanceId || !isValidObjectId(trackPerformanceId)) {
-      return res.status(400).send({ error: 'Invalid input data' })
-    }
-
-    // Soft delete the TrackPerformance record
-    const trackPerformance = await TrackPerformance.findById(trackPerformanceId)
-    if (!trackPerformance) {
-      return res.status(404).send({ error: 'Track performance not found' })
-    }
-
-    trackPerformance.deleted = true
-    trackPerformance.deletedAt = new Date()
-    trackPerformance.deletedBy = req.user!._id
-    await trackPerformance.save()
+    await removeWithLinks({ links: { _id: trackPerformance._id }, userId: req.user!._id, refusal: TRACK_PLAYING })
 
     res.status(200).send({ message: 'Track performance deleted' })
   } catch (error) {
-    res.status(500).send({ error: 'Server error' })
+    next(error)
   }
 }
 
-export const updateStartTime = async (req: Request, res: Response) => {
+export const updateStartTime = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { trackPerformanceId, startTime } = req.body
 
-    if (!trackPerformanceId || !isValidObjectId(trackPerformanceId)) {
-      return res.status(400).send({ error: 'Please provide a valid trackPerformanceId' })
-    }
+    const trackPerformance = await trackPerformanceToChange(trackPerformanceId, req.user!._id)
 
     // Note: a plain falsiness check would reject 0, which is the value that
     // clears a start time. Negative values are rejected by setStartTime.
     if (!Number.isInteger(startTime)) {
-      return res.status(400).send({ error: 'Please provide a valid startTime' })
+      throw new InvalidInputError('Please provide a valid startTime')
     }
 
-    const trackPerformance = await setStartTime(trackPerformanceId, startTime)
-
-    res.status(200).send({ message: 'Start time updated', trackPerformance })
+    res.status(200).send({ message: 'Start time updated', trackPerformance: await setStartTime(trackPerformance, startTime) })
   } catch (error) {
-    if (error instanceof InvalidInputError) {
-      return res.status(400).send({ error: error.message })
-    }
-    if (error instanceof ProcessingError) {
-      return res.status(500).send({ error: error.message })
-    }
-    return res.status(500).send({ error: 'Server error' })
+    next(error)
   }
 }
-
-// Currently unused?
-// exports.getTracksOfPerformance = async (req: Request, res: Response) => {
-//   try {
-//     const { id } = req.params
-
-//     // Check if the provided ID is valid
-//     if (!id) {
-//       return res.status(400).json({ error: 'Invalid input data' })
-//     }
-
-//     // Find all TrackPerformance records with the provided performanceId
-//     const trackPerformances = await TrackPerformance.find({ performanceId: id })
-
-//     // If no TrackPerformance records were found, return an error
-//     if (!trackPerformances) {
-//       return res.status(404).json({ error: 'No tracks found' })
-//     }
-
-//     // Get the tracks of the found TrackPerformance records
-//     const tracks = trackPerformances.map((trackPerformance) => trackPerformance.track)
-
-//     // Return the found TrackPerformance records
-//     res.status(200).json({ tracks })
-//   } catch (error) {
-//     res.status(500).json({ error: 'Server error' })
-//   }
-// }

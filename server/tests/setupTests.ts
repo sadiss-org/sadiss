@@ -28,17 +28,6 @@ beforeAll(async () => {
   // Make wss available globally
   global.testWss = wss
 
-  // // Mock middlewares
-  // // FIXME: This doesn't seem to work correctly
-  // // Maybe we shouldn't mock the middlewares at all?
-  // vi.mock('../middlewares/validateTrackAccess', () => ({
-  //   validateTrackAccess: vi.fn((req, res, next) => next())
-  // }))
-
-  // vi.mock('../middlewares/validatePerformanceAccess', () => ({
-  //   validatePerformanceAccess: vi.fn((req, res, next) => next())
-  // }))
-
   // Create a user to be used for testing. Written straight to the database
   // rather than through an endpoint: registration is closed, and a test fixture
   // is not a good reason to expose a public route that creates accounts.

@@ -12,6 +12,7 @@ import {
   loadTrackForPlayback,
   updateTrackPerformanceOrder,
 } from "../api"
+import { messageForUser } from "../api/serverError"
 import ConnectedClientsList from "../components/ConnectedClientsList.vue"
 import PlayerControls from "../components/PlayerControls.vue"
 import { formatTime } from "../utils/formatTime"
@@ -142,6 +143,7 @@ const handleDeleteTrackFromPerformance = async (trackPerformanceId: string) => {
     }
   } catch (error) {
     console.error(error)
+    alert(messageForUser(error))
   }
 }
 

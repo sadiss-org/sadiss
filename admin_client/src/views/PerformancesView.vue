@@ -6,6 +6,7 @@ import IconEdit from "../assets/edit.svg"
 import { isOwnedByMe } from "../utils/ownership"
 import { usePerformanceStore } from "../stores/usePerformanceStore"
 import { deletePerformance } from "../api/performanceService"
+import { messageForUser } from "../api/serverError"
 
 const handleDeletePerformance = async (performanceId: string) => {
   const confirmDelete = confirm(
@@ -24,6 +25,7 @@ const handleDeletePerformance = async (performanceId: string) => {
     }
   } catch (error) {
     console.error(error)
+    alert(messageForUser(error))
   }
 }
 

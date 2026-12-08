@@ -1,12 +1,9 @@
 import { Types } from 'mongoose'
-import { Frame, TrackDocument } from '../types'
+import { Frame, TrackDocument, TrackPerformanceDocument } from '../types'
 import { PlaybackProgress, PlaybackSession } from '../playbackSession'
 import { SadissWebSocketServer } from '../lib/SadissWebsocket'
 import { webSocketAudience } from '../lib/audience'
 import { readAndParseChunkFile } from './fileService'
-import { trackRepository } from '../repositories/TrackRepository'
-import { trackPerformanceRepository } from '../repositories/TrackPerformanceRepository'
-import { NotFoundError } from '../errors/NotFoundError'
 import { ProcessingError } from '../errors/ProcessingError'
 import { performanceLogFiles } from './performanceLogFiles'
 
@@ -19,6 +16,12 @@ const frameCache = new Map<string, Frame[]>()
 const key = (id: Types.ObjectId | string) => String(id)
 
 export const getSession = (performanceId: Types.ObjectId | string) => sessions.get(key(performanceId))
+
+/** Whether this track is what the performance is playing now. */
+export const isPlaying = (performanceId: Types.ObjectId | string, trackId: Types.ObjectId | string) => {
+  const session = sessions.get(key(performanceId))
+  return !!session?.isRunning() && session.trackId === String(trackId)
+}
 
 export const runningSessionCount = () => Array.from(sessions.values()).filter((session) => session.isRunning()).length
 
@@ -43,23 +46,17 @@ export const getFrames = async (track: TrackDocument) => {
 }
 
 /**
- * Builds a session for a track in a performance, reading the start position and
+ * Builds a session for a track in a performance, from the start position and
  * track settings as they stand now.
  */
-export const createSession = async (trackId: Types.ObjectId, performanceId: Types.ObjectId, loop: boolean) => {
-  const track = await trackRepository.findById(trackId)
-  if (!track) {
-    throw new NotFoundError('Track not found.')
-  }
-
-  const trackPerformance = await trackPerformanceRepository.findByTrackAndPerformance(trackId, performanceId)
-  if (!trackPerformance) {
-    throw new NotFoundError('Track performance not found.')
-  }
-
+export const createSession = async (
+  performanceId: Types.ObjectId,
+  { track, trackPerformance }: { track: TrackDocument; trackPerformance: TrackPerformanceDocument },
+  loop: boolean
+) => {
   const frames = await getFrames(track)
 
-  return new PlaybackSession(performanceId, String(trackId), frames, trackPerformance.startTime, loop, {
+  return new PlaybackSession(performanceId, String(track._id), frames, trackPerformance.startTime, loop, {
     mode: track.mode,
     waveform: track.waveform,
     ttsRate: track.ttsRate
@@ -77,11 +74,7 @@ export const startSession = (session: PlaybackSession, startTime: number, wss: S
   }
 
   sessions.set(session.performanceKey, session)
-  return session.start(
-    startTime,
-    webSocketAudience(wss, session.performanceKey),
-    performanceLogFiles.for(session.performanceKey)
-  )
+  return session.start(startTime, webSocketAudience(wss, session.performanceKey), performanceLogFiles.for(session.performanceKey))
 }
 
 /** Stops and discards the session for a performance. Returns false if none was playing. */

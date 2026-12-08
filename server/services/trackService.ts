@@ -1,6 +1,6 @@
 import { Types } from 'mongoose'
-import { NotFoundError } from '../errors/NotFoundError'
 import { Track } from '../models'
+import { trackToSee, visibleTo } from './access'
 import { readAndParseChunkFile } from './fileService'
 import { ProcessingError } from '../errors/ProcessingError'
 import { getFrames } from './playbackService'
@@ -12,12 +12,11 @@ import { TrackDocument } from '../types'
 import { partialFilePartName, ttsFilePartName } from '../types/UploadPartName'
 import FormData from 'form-data'
 import axios from 'axios'
-import { trackRepository } from '../repositories/TrackRepository'
-import { trackPerformanceRepository } from '../repositories/TrackPerformanceRepository'
 
-export async function getTracksByCreatorId(creatorId: Types.ObjectId) {
+/** Every track the account may see, with its creator's username. */
+export async function tracksVisibleTo(userId: Types.ObjectId) {
   return await Track.find(
-    { $or: [{ isPublic: true }, { creator: creatorId }], deleted: { $ne: true } },
+    visibleTo(userId),
     '_id name notes mode waveform ttsRate creator isPublic partialFile ttsFiles trackLengthInChunks'
   )
     .populate('creator', 'username') // Populate the 'creator' field with 'username'
@@ -29,33 +28,19 @@ export async function getTracksByCreatorId(creatorId: Types.ObjectId) {
  * admin interface can show a duration and a later start does not wait on disk.
  * This carries no playback state: what is played is decided when playback starts.
  */
-export async function loadTrackForPlayback(trackId: Types.ObjectId, performanceId: Types.ObjectId) {
-  const track = await trackRepository.findById(trackId)
-  if (!track) {
-    throw new NotFoundError('Track not found.')
-  }
-
-  const trackPerformance = await trackPerformanceRepository.findByTrackAndPerformance(trackId, performanceId)
-  if (!trackPerformance) {
-    throw new NotFoundError('Track performance not found.')
-  }
-
+export async function loadTrackForPlayback(track: TrackDocument) {
   const frames = await getFrames(track)
 
   return { trackLengthInChunks: frames.length }
 }
 
-export async function getTrackDataForDownload(trackId: Types.ObjectId) {
-  const track = await Track.findOne(
-    { _id: trackId },
+/** A track's data for its download zip, if the account may see the track. */
+export async function getTrackDataForDownload(trackId: unknown, userId: Types.ObjectId) {
+  return trackToSee(
+    trackId,
+    userId,
     '-_id name mode notes ttsInstructions ttsLangs waveform ttsRate ttsFiles partialFile isPublic creator'
   )
-
-  if (!track) {
-    throw new NotFoundError('Track not found.')
-  }
-
-  return track
 }
 
 /** Builds the zip a track is downloaded as, in the server's public folder, and resolves with its path. */

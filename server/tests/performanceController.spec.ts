@@ -53,12 +53,42 @@ describe('performanceController test', () => {
     })
   })
 
+  describe('GET /api/performance/:id', () => {
+    const someoneElsesPerformance = (isPublic: boolean) =>
+      SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic })
+
+    it('answers for a private performance of ones own', async () => {
+      const performanceId = await createTestPerformance(false)
+
+      const res = await agent.get(`/api/performance/${performanceId}`).expect(200)
+
+      expect(res.body.performance.name).toBe('test performance')
+    })
+
+    it("answers for someone else's public performance", async () => {
+      const { _id } = await someoneElsesPerformance(true)
+
+      const res = await agent.get(`/api/performance/${_id}`).expect(200)
+
+      expect(res.body.performance.name).toBe('not mine')
+    })
+
+    it("answers 404 for someone else's private performance, as if it did not exist", async () => {
+      const { _id } = await someoneElsesPerformance(false)
+
+      const res = await agent.get(`/api/performance/${_id}`)
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'Performance not found.' })
+    })
+  })
+
   describe('POST /api/performance/create', () => {
     it('should return a 400 error if invalid data is provided', async () => {
       const res = await agent.post('/api/performance/create').send({})
 
       expect(res.status).toBe(400)
-      expect(res.body).toEqual({ error: 'Invalid performance data' })
+      expect(res.body).toEqual({ message: 'Performance name is required.' })
     })
 
     it('should save a new performance to the database and return the saved data', async () => {
@@ -105,22 +135,22 @@ describe('performanceController test', () => {
       const res = await agent.post('/api/performance/delete/123').send()
 
       expect(res.status).toBe(400)
-      expect(res.body).toEqual({ error: 'Invalid performance ID' })
+      expect(res.body).toEqual({ message: 'Invalid performanceId provided.' })
     })
 
     it('should return a 404 error if performance is not found', async () => {
-      const res = await agent.post('/api/performance/delete/123456789012').send()
+      const res = await agent.post(`/api/performance/delete/${generateMockId()}`).send()
 
       expect(res.status).toBe(404)
-      expect(res.body).toEqual({ error: 'Performance not found' })
+      expect(res.body).toEqual({ message: 'Performance not found.' })
     })
 
     it('should return a 500 error if there is a server error', async () => {
-      vi.spyOn(SadissPerformance, 'findById').mockImplementationOnce(() => {
+      vi.spyOn(SadissPerformance, 'findOne').mockImplementationOnce(() => {
         throw new Error('Server error')
       })
 
-      const res = await agent.post('/api/performance/delete/123456789012').send()
+      const res = await agent.post(`/api/performance/delete/${generateMockId()}`).send()
 
       expect(res.status).toBe(500)
     })
@@ -150,22 +180,22 @@ describe('performanceController test', () => {
       const res = await agent.post('/api/performance/edit/123').send()
 
       expect(res.status).toBe(400)
-      expect(res.body).toEqual({ error: 'Invalid performance ID' })
+      expect(res.body).toEqual({ message: 'Invalid performanceId provided.' })
     })
 
     it('should return a 404 error if performance is not found', async () => {
-      const res = await agent.post('/api/performance/edit/123456789012').send()
+      const res = await agent.post(`/api/performance/edit/${generateMockId()}`).send()
 
       expect(res.status).toBe(404)
-      expect(res.body).toEqual({ error: 'Performance not found' })
+      expect(res.body).toEqual({ message: 'Performance not found.' })
     })
 
     it('should return a 500 error if there is a server error', async () => {
-      vi.spyOn(SadissPerformance, 'findById').mockImplementationOnce(() => {
+      vi.spyOn(SadissPerformance, 'findOne').mockImplementationOnce(() => {
         throw new Error('Server error')
       })
 
-      const res = await agent.post('/api/performance/edit/123456789012').send()
+      const res = await agent.post(`/api/performance/edit/${generateMockId()}`).send()
 
       expect(res.status).toBe(500)
     })
@@ -229,6 +259,94 @@ describe('performanceController test', () => {
       const updatedPerformance = await SadissPerformance.findById(performanceId)
       expect(updatedPerformance).toBeDefined()
       expect(updatedPerformance!.name).toBe('Updated Performance')
+    })
+  })
+
+  // Someone else's public performance can be seen but not changed: 403. Their private
+  // one cannot be seen, so it is answered as if it did not exist: 404.
+  describe.each([
+    { kind: 'public', isPublic: true, status: 403, body: { message: 'Only its creator may change this performance.' } },
+    { kind: 'private', isPublic: false, status: 404, body: { message: 'Performance not found.' } }
+  ])("someone else's $kind performance", ({ isPublic, status, body }) => {
+    const someoneElsesPerformance = () => SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic })
+
+    it(`cannot be edited: ${status}`, async () => {
+      const { _id } = await someoneElsesPerformance()
+
+      const res = await agent.post(`/api/performance/edit/${_id}`).send({ name: 'renamed' })
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect((await SadissPerformance.findById(_id))!.name).toBe('not mine')
+    })
+
+    it(`cannot be deleted: ${status}`, async () => {
+      const { _id } = await someoneElsesPerformance()
+
+      const res = await agent.post(`/api/performance/delete/${_id}`)
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect((await SadissPerformance.findById(_id))!.deleted).toBeUndefined()
+    })
+  })
+
+  describe('a failure while reading or saving performances', () => {
+    it('answers 500 with a message when listing performances', async () => {
+      vi.spyOn(SadissPerformance, 'find').mockImplementationOnce(() => {
+        throw new Error('Server error')
+      })
+
+      const res = await agent.get('/api/performances').expect(500)
+
+      expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
+    })
+
+    it('answers 500 with a message when listing own performances', async () => {
+      vi.spyOn(SadissPerformance, 'find').mockImplementationOnce(() => {
+        throw new Error('Server error')
+      })
+
+      const res = await agent.get('/api/own-performances').expect(500)
+
+      expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
+    })
+  })
+
+  describe('deleting a performance', () => {
+    it('answers 409 while it plays and deletes nothing, and deletes it once playback stopped', async () => {
+      const { tracks, performanceId, trackPerformances } = await createTestTrackPerformance()
+      await agent.post('/api/track/start').send({ trackId: tracks[0]._id, performanceId }).expect(200)
+
+      try {
+        const res = await agent.post(`/api/performance/delete/${performanceId}`)
+
+        expect(res.status).toBe(409)
+        expect(res.body).toEqual({ message: 'This performance is playing. Stop playback before deleting it.' })
+        expect((await SadissPerformance.findById(performanceId))!.deleted).toBeUndefined()
+        expect((await TrackPerformance.findById(trackPerformances[0]._id))!.deleted).toBeUndefined()
+      } finally {
+        await agent.post('/api/track/stop').send({ performanceId }).expect(200)
+      }
+
+      await agent.post(`/api/performance/delete/${performanceId}`).expect(200)
+    })
+
+    it('keeps when and by whom an already removed track was removed', async () => {
+      const { performanceId, trackPerformances } = await createTestTrackPerformance(2)
+      const removedEarlier = new Date('2026-01-01T00:00:00Z')
+      const someoneElse = generateMockId()
+      await TrackPerformance.updateOne(
+        { _id: trackPerformances[0]._id },
+        { deleted: true, deletedAt: removedEarlier, deletedBy: someoneElse }
+      )
+
+      await agent.post(`/api/performance/delete/${performanceId}`).expect(200)
+
+      const removed = await TrackPerformance.findById(trackPerformances[0]._id)
+      expect(removed!.deletedAt).toEqual(removedEarlier)
+      expect(removed!.deletedBy.toString()).toBe(someoneElse.toString())
+      expect((await TrackPerformance.findById(trackPerformances[1]._id))!.deleted).toBe(true)
     })
   })
 })

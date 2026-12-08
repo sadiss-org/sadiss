@@ -142,8 +142,20 @@ describe("editTrack when the server does not save the changes", () => {
     expect(await failureOf()).toBe("TTS rate must be a number from 0.2 to 1.5.")
   })
 
-  it("says an error occurred for any other answer, whatever the server wrote", async () => {
-    mock.onPost("/api/track/edit/track-1").reply(403, { error: "Forbidden." })
+  it.each([
+    [403, "Only its creator may change this track."],
+    [404, "Track not found."],
+    [409, "Stop playback before deleting this track."],
+  ])("passes on the server's message for a refusal (%i)", async (status, message) => {
+    mock.onPost("/api/track/edit/track-1").reply(status, { message })
+
+    expect(await failureOf()).toBe(message)
+  })
+
+  it("says an error occurred for a server failure, whatever the server wrote", async () => {
+    mock
+      .onPost("/api/track/edit/track-1")
+      .reply(500, { message: "An unexpected error occurred." })
 
     expect(await failureOf()).toBe("An error occurred. Please try again later.")
   })

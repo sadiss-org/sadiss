@@ -5,6 +5,7 @@ import { Request, Response, NextFunction } from 'express'
 import { User } from './models/user'
 import * as dotenv from 'dotenv'
 import { compare } from 'bcryptjs'
+import { LOGIN_COOKIE } from './services/authService'
 
 dotenv.config()
 
@@ -29,7 +30,7 @@ passport.use(
 
 // TODO: Return more specific error messages
 const authenticateToken = (req: Request, res: Response, next: NextFunction) => {
-  const token = req.cookies.jwt
+  const token = req.cookies[LOGIN_COOKIE]
   if (!token) return res.json({ message: 'No token' }).status(401)
 
   jwt.verify(token, process.env.JWT_SECRET!, (err: any, user: any) => {

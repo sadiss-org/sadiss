@@ -1,6 +1,6 @@
-import { Track, TrackPerformance } from '../models'
+import { SadissPerformance, Track, TrackPerformance } from '../models'
+import { createSession, getSession, startSession, stopSession } from '../services/playbackService'
 import { createTestPerformance, createTestTrack, createTestTrackPerformance } from './testUtils'
-import { SadissPerformance } from '../models/sadissPerformance'
 import { User } from '../models/user'
 import { generateMockId } from './testUtils'
 import { describe, it, expect, vi } from 'vitest'
@@ -9,9 +9,13 @@ import path from 'path'
 import { MidiEvent, writeMidi } from 'midi-file'
 import * as dotenv from 'dotenv'
 import { agent } from './setupTests'
-import { mockUser } from './setupTests'
+import { authCookie, mockUser } from './setupTests'
 
 describe('trackController test', () => {
+  /** A track another account created, with no files: enough to be found or refused. */
+  const someoneElsesTrack = (isPublic: boolean) =>
+    Track.create({ name: 'not mine', mode: 'choir', waveform: 'sine', creator: generateMockId(), isPublic })
+
   describe('GET /api/tracks', () => {
     it('should get all tracks from DB where deleted !== true', async () => {
       await createTestTrack()
@@ -42,7 +46,7 @@ describe('trackController test', () => {
     it('should return 404 if track not found', async () => {
       const nonExistantTrackId = generateMockId()
       const res = await agent.get(`/api/track/${nonExistantTrackId}`)!.expect(404)
-      expect(res.body.error).toBe('Track not found')
+      expect(res.body.message).toBe('Track not found.')
     })
 
     it('should return track if track found', async () => {
@@ -66,6 +70,23 @@ describe('trackController test', () => {
       expect(resGet.body[0].waveform).toBe(testTrack.waveform)
       expect(resGet.body[0].partialFile.origName).toBe('testPartialFile.txt')
       expect(resGet.body[0].partialFile.fileName).toBeTruthy()
+    })
+
+    it("answers for someone else's public track", async () => {
+      const track = await someoneElsesTrack(true)
+
+      const res = await agent.get(`/api/track/${track._id}`).expect(200)
+
+      expect(res.body[0].name).toBe('not mine')
+    })
+
+    it("answers 404 for someone else's private track, as if it did not exist", async () => {
+      const track = await someoneElsesTrack(false)
+
+      const res = await agent.get(`/api/track/${track._id}`)
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'Track not found.' })
     })
   })
 
@@ -721,7 +742,7 @@ describe('trackController test', () => {
     it('should refuse an invalid track id with a message', async () => {
       const res = await agent.post('/api/track/edit/123').send({ name: 'renamed' }).expect(400)
 
-      expect(res.body.message).toBe('Invalid track id.')
+      expect(res.body.message).toBe('Invalid trackId provided.')
     })
 
     // TODO: This test times out most of the time. I've also seen it pass.
@@ -743,7 +764,7 @@ describe('trackController test', () => {
       })
 
       const res = await agent.post(`/api/track/edit/${track._id}`).expect(500)
-      expect(res.body.message).toBe('An unexpected error occurred.')
+      expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
     })
   })
 
@@ -761,7 +782,7 @@ describe('trackController test', () => {
 
       // Check that track is no longer in response when getting tracks
       const trackResGet = await agent.get(`/api/track/${tracks[0]._id}`).expect(404)
-      expect(trackResGet.body.error).toBe('Track not found')
+      expect(trackResGet.body.message).toBe('Track not found.')
 
       // Check that track is still in DB, with correct deletion related fields
       const trackInDb = await Track.findById(tracks[0]._id)
@@ -783,18 +804,7 @@ describe('trackController test', () => {
     it('should return 404 if track not found', async () => {
       const nonExistantTrackId = generateMockId()
       const resDelete = await agent.post(`/api/track/delete/${nonExistantTrackId}`).expect(404)
-      expect(resDelete.body.error).toBe('Track not found')
-    })
-
-    it('should return 401 if user is not owner of track', async () => {
-      // Create track with different user
-      const track = await new Track({
-        name: 'test track',
-        mode: 'choir',
-        waveform: 'sine',
-        creator: generateMockId(),
-        isPublic: true
-      }).save()
+      expect(resDelete.body.message).toBe('Track not found.')
     })
 
     it('should return 500 if trackperformance delete fails', async () => {
@@ -802,40 +812,48 @@ describe('trackController test', () => {
         throw new Error('Server error')
       })
 
-      vi.spyOn(Track, 'findById').mockImplementationOnce(mockFindById)
+      vi.spyOn(Track, 'findOne').mockImplementationOnce(mockFindById)
 
       const resDelete = await agent.post(`/api/track/delete/${generateMockId()}`).expect(500)
-      expect(resDelete.body.error).toBe('Server error')
+      expect(resDelete.body).toEqual({ message: 'An unexpected error occurred.' })
     })
   })
 
   describe('POST /api/track/load', () => {
     it('should return 400 if no or invalid trackId provided', async () => {
-      const res = await agent.post(`/api/track/load`).send({ performanceId: generateMockId() }).expect(400)
+      const performanceId = await createTestPerformance()
+      const res = await agent.post(`/api/track/load`).send({ performanceId }).expect(400)
       expect(res.body.message).toBe('Invalid trackId provided.')
     })
 
-    it('should return 400 if no provided', async () => {
+    it('should return 400 if no performanceId provided', async () => {
       const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId() }).expect(400)
-      expect(res.body.message).toBe('Invalid performanceId provided.')
+      expect(res.body).toEqual({ message: 'Invalid performanceId provided.' })
     })
 
     it('should return 400 if invalid trackId provided', async () => {
-      const res = await agent.post(`/api/track/load`).send({ trackId: 'invalidId', performanceId: generateMockId() }).expect(400)
+      const performanceId = await createTestPerformance()
+      const res = await agent.post(`/api/track/load`).send({ trackId: 'invalidId', performanceId }).expect(400)
       expect(res.body.message).toBe('Invalid trackId provided.')
     })
 
     it('should return 400 if invalid performanceId provided', async () => {
       const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId(), performanceId: 'invalidId' }).expect(400)
-      expect(res.body.message).toBe('Invalid performanceId provided.')
+      expect(res.body).toEqual({ message: 'Invalid performanceId provided.' })
     })
 
     it('should return 404 if track not found', async () => {
+      const performanceId = await createTestPerformance()
+      const res = await agent.post(`/api/track/load`).send({ trackId: generateMockId(), performanceId }).expect(404)
+      expect(res.body.message).toBe('Track not found in this performance.')
+    })
+
+    it('should return 404 if performance not found', async () => {
       const res = await agent
         .post(`/api/track/load`)
         .send({ trackId: generateMockId(), performanceId: generateMockId() })
         .expect(404)
-      expect(res.body.message).toBe('Track not found.')
+      expect(res.body).toEqual({ message: 'Performance not found.' })
     })
 
     it('should return 200 and trackLengthInChunks if track found and performance activePerformance created', async () => {
@@ -861,6 +879,106 @@ describe('trackController test', () => {
     })
   })
 
+  // Someone else's public performance can be seen but not played: 403. Their private
+  // one cannot be seen, so it is answered as if it did not exist: 404.
+  describe.each([
+    { kind: 'public', isPublic: true, status: 403, body: { message: 'Only its creator may change this performance.' } },
+    { kind: 'private', isPublic: false, status: 404, body: { message: 'Performance not found.' } }
+  ])("playback of someone else's $kind performance", ({ isPublic, status, body }) => {
+    /** A performance another account created, with one track in it. */
+    const someoneElsesTrackPerformance = async () => {
+      const performance = await SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic })
+      const track = await createTestTrack()
+      await TrackPerformance.create({ track: track._id, performance: performance._id, sortOrder: 1, startTime: 0 })
+      return { trackId: track._id, performanceId: performance._id }
+    }
+
+    it(`cannot be loaded: ${status}`, async () => {
+      const { trackId, performanceId } = await someoneElsesTrackPerformance()
+
+      const res = await agent.post('/api/track/load').send({ trackId, performanceId })
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+    })
+
+    it(`cannot be started: ${status}`, async () => {
+      const { trackId, performanceId } = await someoneElsesTrackPerformance()
+
+      const res = await agent.post('/api/track/start').send({ trackId, performanceId })
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect(getSession(performanceId)).toBeUndefined()
+    })
+
+    it(`cannot be stopped: ${status}`, async () => {
+      const { trackId, performanceId } = await someoneElsesTrackPerformance()
+      startSession(
+        // Started directly: through the API only the performance's creator may start it.
+        await createSession(
+          performanceId,
+          {
+            track: (await Track.findById(trackId))!,
+            trackPerformance: (await TrackPerformance.findOne({ track: trackId, performance: performanceId }))!
+          },
+          false
+        ),
+        Date.now() / 1000,
+        global.testWss
+      )
+
+      try {
+        const res = await agent.post('/api/track/stop').send({ performanceId })
+
+        expect(res.status).toBe(status)
+        expect(res.body).toEqual(body)
+        expect(getSession(performanceId)?.isRunning()).toBe(true)
+      } finally {
+        stopSession(performanceId)
+      }
+    })
+  })
+
+  // Someone else's public track can be seen but not changed: 403. Their private one
+  // cannot be seen, so it is answered as if it did not exist: 404.
+  describe.each([
+    { kind: 'public', isPublic: true, status: 403, body: { message: 'Only its creator may change this track.' } },
+    { kind: 'private', isPublic: false, status: 404, body: { message: 'Track not found.' } }
+  ])("someone else's $kind track", ({ isPublic, status, body }) => {
+    it(`cannot be edited: ${status}`, async () => {
+      const track = await someoneElsesTrack(isPublic)
+
+      const res = await agent.post(`/api/track/edit/${track._id}`).send({ name: 'renamed' })
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect((await Track.findById(track._id))!.name).toBe('not mine')
+    })
+
+    it(`cannot be deleted: ${status}`, async () => {
+      const track = await someoneElsesTrack(isPublic)
+
+      const res = await agent.post(`/api/track/delete/${track._id}`)
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual(body)
+      expect((await Track.findById(track._id))!.deleted).toBeUndefined()
+    })
+  })
+
+  // A number passes mongoose's isValidObjectId but cannot be cast to an ObjectId.
+  describe('playback with an id that is not a 24-character hex string', () => {
+    it('is refused with 400', async () => {
+      const performanceId = await createTestPerformance()
+      await agent.post('/api/track/load').send({ trackId: 123, performanceId }).expect(400)
+      await agent.post('/api/track/start').send({ trackId: 123, performanceId }).expect(400)
+      await agent.post('/api/track/load').send({ trackId: generateMockId(), performanceId: 123 }).expect(400)
+      await agent.post('/api/track/start').send({ trackId: generateMockId(), performanceId: 123 }).expect(400)
+      await agent.post('/api/track/stop').send({ performanceId: 123 }).expect(400)
+    })
+  })
+
   describe('POST /api/track/download/:id', () => {
     it('should return 400 if invalid trackId provided', async () => {
       await agent.get('/api/track/download/invalidId').expect(400)
@@ -869,6 +987,15 @@ describe('trackController test', () => {
     it('should return 404 if track not found', async () => {
       const nonExistantTrackId = generateMockId()
       await agent.get(`/api/track/download/${nonExistantTrackId}`).expect(404)
+    })
+
+    it("should return 404 for someone else's private track, as if it did not exist", async () => {
+      const track = await someoneElsesTrack(false)
+
+      const res = await agent.get(`/api/track/download/${track._id}`)
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'Track not found.' })
     })
 
     it('should return 200 and zip file if track found', async () => {
@@ -883,12 +1010,147 @@ describe('trackController test', () => {
       const trackService = await import('../services/trackService')
       const mockUploadTrackFromJson = vi.spyOn(trackService, 'uploadTrackFromJson').mockResolvedValueOnce(true)
       await agent.post('/api/track/upload-zip').attach('file', 'tests/testFiles/testZipFile.zip').expect(201)
-      expect(mockUploadTrackFromJson).toHaveBeenCalled()
+      // The upload is made as the caller, with the caller's login cookie.
+      expect(mockUploadTrackFromJson).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(String), authCookie)
     })
 
-    // it('should return 400 if no file provided', async () => {
-    //   await agent.post('/api/track/upload-zip').expect(400)
-    // })
+    it('should return 400 if no file provided', async () => {
+      const res = await agent.post('/api/track/upload-zip').expect(400)
+      expect(res.body).toEqual({ message: 'No file uploaded.' })
+    })
+  })
+
+  describe('playback of a track that is no longer in the performance', () => {
+    it.each([
+      [
+        'removed from the performance',
+        async (trackPerformanceId: unknown) => {
+          await TrackPerformance.updateOne({ _id: trackPerformanceId }, { deleted: true })
+        }
+      ],
+      [
+        'deleted',
+        async (_: unknown, trackId: unknown) => {
+          await Track.updateOne({ _id: trackId }, { deleted: true })
+        }
+      ]
+    ])('cannot be loaded or started once it is %s: 404', async (_, remove) => {
+      const { tracks, performanceId, trackPerformances } = await createTestTrackPerformance()
+      const trackId = tracks[0]._id
+      await remove(trackPerformances[0]._id, trackId)
+
+      const load = await agent.post('/api/track/load').send({ trackId, performanceId })
+      const start = await agent.post('/api/track/start').send({ trackId, performanceId })
+
+      expect(load.status).toBe(404)
+      expect(load.body).toEqual({ message: 'Track not found in this performance.' })
+      expect(start.status).toBe(404)
+      expect(start.body).toEqual({ message: 'Track not found in this performance.' })
+      expect(getSession(performanceId)).toBeUndefined()
+    })
+  })
+
+  describe('a failure while listing tracks', () => {
+    it('answers 500 with a message', async () => {
+      vi.spyOn(Track, 'find').mockImplementationOnce(() => {
+        throw new Error('Server error')
+      })
+
+      const res = await agent.get('/api/tracks').expect(500)
+
+      expect(res.body).toEqual({ message: 'An unexpected error occurred.' })
+    })
+  })
+
+  describe('deleting a track', () => {
+    it('answers 409 while a performance plays it and deletes nothing, and deletes it once playback stopped', async () => {
+      const { tracks, performanceId, trackPerformances } = await createTestTrackPerformance()
+      const trackId = tracks[0]._id
+      await agent.post('/api/track/start').send({ trackId, performanceId }).expect(200)
+
+      try {
+        const res = await agent.post(`/api/track/delete/${trackId}`)
+
+        expect(res.status).toBe(409)
+        expect(res.body).toEqual({ message: 'A performance is playing this track. Try again once it has stopped.' })
+        expect((await Track.findById(trackId))!.deleted).toBeUndefined()
+        expect((await TrackPerformance.findById(trackPerformances[0]._id))!.deleted).toBeUndefined()
+      } finally {
+        await agent.post('/api/track/stop').send({ performanceId }).expect(200)
+      }
+
+      await agent.post(`/api/track/delete/${trackId}`).expect(200)
+    })
+
+    it("answers 409 in words that fit its creator while someone else's performance plays it", async () => {
+      const { _id: trackId } = await createTestTrack()
+      const performance = await SadissPerformance.create({ name: 'not mine', creator: generateMockId(), isPublic: true })
+      await TrackPerformance.create({ track: trackId, performance: performance._id, sortOrder: 1, startTime: 0 })
+      // Started directly: through the API only the performance's creator may start it.
+      startSession(
+        await createSession(
+          performance._id,
+          {
+            track: (await Track.findById(trackId))!,
+            trackPerformance: (await TrackPerformance.findOne({ track: trackId, performance: performance._id }))!
+          },
+          false
+        ),
+        Date.now() / 1000,
+        global.testWss
+      )
+
+      try {
+        const res = await agent.post(`/api/track/delete/${trackId}`)
+
+        expect(res.status).toBe(409)
+        expect(res.body).toEqual({ message: 'A performance is playing this track. Try again once it has stopped.' })
+        expect((await Track.findById(trackId))!.deleted).toBeUndefined()
+      } finally {
+        stopSession(performance._id)
+      }
+    })
+
+    it('keeps when and by whom it was already removed from a performance', async () => {
+      const { tracks, trackPerformances } = await createTestTrackPerformance()
+      const removedEarlier = new Date('2026-01-01T00:00:00Z')
+      await TrackPerformance.updateOne({ _id: trackPerformances[0]._id }, { deleted: true, deletedAt: removedEarlier })
+
+      await agent.post(`/api/track/delete/${tracks[0]._id}`).expect(200)
+
+      expect((await TrackPerformance.findById(trackPerformances[0]._id))!.deletedAt).toEqual(removedEarlier)
+    })
+  })
+
+  describe('playback of a track the account may not see', () => {
+    /** A private performance of the test account holding a track another account created. */
+    const withSomeoneElsesTrack = async (isPublic: boolean) => {
+      const performanceId = await createTestPerformance(false)
+      const track = await someoneElsesTrack(isPublic)
+      await TrackPerformance.create({ track: track._id, performance: performanceId, sortOrder: 1, startTime: 0 })
+      return { trackId: track._id, performanceId }
+    }
+
+    it('is refused with 404 once its creator made it private', async () => {
+      const { trackId, performanceId } = await withSomeoneElsesTrack(false)
+
+      const load = await agent.post('/api/track/load').send({ trackId, performanceId })
+      const start = await agent.post('/api/track/start').send({ trackId, performanceId })
+
+      expect(load.status).toBe(404)
+      expect(load.body).toEqual({ message: 'Track not found in this performance.' })
+      expect(start.status).toBe(404)
+      expect(getSession(performanceId)).toBeUndefined()
+    })
+
+    it('is not what stops a public track of someone else from loading', async () => {
+      const { trackId, performanceId } = await withSomeoneElsesTrack(true)
+
+      const res = await agent.post('/api/track/load').send({ trackId, performanceId })
+
+      // The track has no chunk file, so loading fails after the access checks.
+      expect(res.status).not.toBe(404)
+    })
   })
 })
 

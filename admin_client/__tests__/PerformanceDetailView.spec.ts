@@ -9,6 +9,7 @@ import {
   getPerformanceWithTracks,
   loadTrackForPlayback,
 } from "../src/api"
+import { serverAnswer } from "./serverRefusal"
 import { FakeWebSocket } from "./fakeWebSocket"
 import { createPinia, setActivePinia } from "pinia"
 import ActionButtonLink from "../src/components/ActionButtonLink.vue"
@@ -176,6 +177,22 @@ describe("PerformanceDetailView: removing a track from the performance", () => {
     await removeButtons[index].trigger("click")
     await flushPromises()
   }
+
+  it("tells the user why the server refused and keeps the track", async () => {
+    const refusal =
+      "A performance is playing this track. Try again once it has stopped."
+    vi.mocked(deleteTrackFromPerformance).mockRejectedValue(
+      serverAnswer(409, { message: refusal })
+    )
+    const alert = vi.fn()
+    vi.stubGlobal("alert", alert)
+    const wrapper = await mountView()
+
+    await removeRow(wrapper, 0)
+
+    expect(alert).toHaveBeenCalledWith(refusal)
+    expect(rowNames(wrapper)).toHaveLength(2)
+  })
 
   it("removes the track whose button was clicked when none is selected", async () => {
     const wrapper = await mountView()

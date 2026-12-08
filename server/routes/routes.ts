@@ -1,8 +1,6 @@
 import express from 'express'
 import passport from 'passport'
 import { authenticateToken } from '../auth'
-import { validatePerformanceAccess } from '../middlewares/validatePerformanceAccess'
-import { validateTrackAccess } from '../middlewares/validateTrackAccess'
 import { validateLoginInput } from '../middlewares/validateLoginInput'
 import {
   deleteTrack,

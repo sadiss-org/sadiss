@@ -3,6 +3,9 @@ import jwt from 'jsonwebtoken'
 import { User } from '../models/user'
 import { NotFoundError } from '../errors'
 
+/** The name of the cookie that carries an account's login token. */
+export const LOGIN_COOKIE = 'jwt'
+
 /** How a password is stored. Logging in checks it with bcryptjs in `auth.ts` and in `authenticateUser`. */
 export const hashPassword = (password: string) => bcrypt.hash(password, 10)
 

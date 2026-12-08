@@ -1,8 +1,7 @@
-import { Request, Response } from 'express'
-import { generateToken } from '../services/authService'
-import { NotFoundError } from '../errors'
+import { NextFunction, Request, Response } from 'express'
+import { LOGIN_COOKIE, generateToken } from '../services/authService'
 
-export const login = async (req: Request, res: Response) => {
+export const login = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {
       // Passport somehow didn't find a user, should not happen
@@ -14,7 +13,7 @@ export const login = async (req: Request, res: Response) => {
     const secureOption = process.env.NODE_ENV === 'production'
 
     res
-      .cookie('jwt', token, {
+      .cookie(LOGIN_COOKIE, token, {
         httpOnly: true,
         secure: secureOption,
         //@ts-ignore 'Strict' seems to be correct here, not 'strict'
@@ -22,12 +21,8 @@ export const login = async (req: Request, res: Response) => {
         expires: new Date(Date.now() + 1000 * 60 * 60 * 24) // 1 day
       })
       .json({ message: 'Login successful' })
-  } catch (err) {
-    if (err instanceof NotFoundError) {
-      return res.status(404).end()
-    } else {
-      res.status(500)
-    }
+  } catch (error) {
+    next(error)
   }
 }
 
@@ -41,7 +36,7 @@ export const isLoggedIn = async (req: Request, res: Response) => {
 
 export const logout = async (req: Request, res: Response) => {
   try {
-    res.clearCookie('jwt').json({ message: 'Logged out' })
+    res.clearCookie(LOGIN_COOKIE).json({ message: 'Logged out' })
   } catch (err) {
     res.status(500).json({ message: 'Failed to logout' })
   }
