@@ -1,10 +1,12 @@
 import { flushPromises, mount } from "@vue/test-utils"
-import { createPinia } from "pinia"
+import { createPinia, setActivePinia } from "pinia"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { nextTick } from "vue"
 import FileUploadInput from "../src/components/FileUploadInput.vue"
 import TrackForm from "../src/components/TrackForm.vue"
 import i18n from "../src/i18n.config"
-import { StoreTrack } from "../src/types"
+import { useTrackStore } from "../src/stores/useTrackStore"
+import { StoreTrack, Track } from "../src/types"
 
 const mountForm = () =>
   mount(TrackForm, {
@@ -212,6 +214,55 @@ describe("TrackForm: the error line", () => {
       block: "center",
     })
   })
+})
+
+const storedTrack = (isPublic: boolean): Track => ({
+  _id: "track-1",
+  name: "Stored",
+  isPublic,
+  notes: "",
+  mode: "choir",
+  waveform: "sine",
+  creator: { _id: "user-1", username: "someone" },
+  ttsRate: 1,
+  trackPerformanceId: "",
+  sortOrder: 0,
+  startTime: 0,
+  trackLengthInChunks: 1,
+  partialsCount: 1,
+})
+
+describe("TrackForm: editing a stored track", () => {
+  it.each([true, false])(
+    "shows and saves the track's public setting (%s) unchanged",
+    async isPublic => {
+      const pinia = createPinia()
+      setActivePinia(pinia)
+      useTrackStore().tracks = [storedTrack(isPublic)]
+      const save = vi.fn<(track: StoreTrack) => Promise<void>>()
+      const form = mount(TrackForm, {
+        props: { mode: "edit", trackId: "track-1", save },
+        global: { plugins: [i18n, pinia], stubs: ["RouterLink"] },
+      })
+      // The form fills itself from the stored track once mounted.
+      await nextTick()
+
+      expect(form.find<HTMLInputElement>("#isPublic").element.checked).toBe(
+        isPublic
+      )
+
+      await form.find("textarea").setValue("only the notes change")
+      await form
+        .findAll("button")
+        .find(button => button.text() === "Save changes")
+        ?.trigger("click")
+      await flushPromises()
+
+      expect(save.mock.calls.map(([track]) => track.isPublic)).toEqual([
+        isPublic,
+      ])
+    }
+  )
 })
 
 describe("TrackForm: props of each mode", () => {
