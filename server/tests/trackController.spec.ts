@@ -5,7 +5,6 @@ import { generateMockId } from './testUtils'
 import { describe, it, expect, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-import { randomUUID } from 'crypto'
 import { MidiEvent, writeMidi } from 'midi-file'
 import * as dotenv from 'dotenv'
 import { agent } from './setupTests'
@@ -275,13 +274,9 @@ describe('trackController test', () => {
   describe('POST /api/track/create with one MIDI file per voice', () => {
     const uploadsDir = () => path.join(process.cwd(), process.env.UPLOADS_DIR ?? '')
 
-    /**
-     * A one-voice MIDI file with notes at 120 bpm (960 ticks a second), marked with a unique track
-     * name so the test can tell whether its upload is still in the uploads folder.
-     */
-    const markedMidi = (notes: { tick: number; length: number; pitch: number }[]) => {
-      const marker = randomUUID()
-      const events: MidiEvent[] = [{ deltaTime: 0, type: 'trackName', meta: true, text: marker }]
+    /** A one-voice MIDI file with notes at 120 bpm (960 ticks a second). */
+    const midiFile = (notes: { tick: number; length: number; pitch: number }[]) => {
+      const events: MidiEvent[] = []
       const timed = notes
         .flatMap((note): { tick: number; event: MidiEvent }[] => [
           { tick: note.tick, event: { deltaTime: 0, type: 'noteOn', channel: 0, noteNumber: note.pitch, velocity: 60 } },
@@ -297,41 +292,38 @@ describe('trackController test', () => {
         previousTick = tick
       }
       events.push({ deltaTime: 0, type: 'endOfTrack', meta: true })
-      const bytes = Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: 480 }, tracks: [events] }))
-      return { bytes, marker }
+      return Buffer.from(writeMidi({ header: { format: 0, numTracks: 1, ticksPerBeat: 480 }, tracks: [events] }))
     }
 
-    const oneNote = () => markedMidi([{ tick: 0, length: 960, pitch: 60 }])
+    const oneNote = () => midiFile([{ tick: 0, length: 960, pitch: 60 }])
 
     /**
-     * An upload's contents, or nothing if it is gone: test files running alongside
-     * share the uploads folder and remove their own uploads between listing and reading.
+     * Starts recording where the upload route stores each file of the requests that follow, and
+     * returns a function that lists those paths. multer writes every upload through
+     * fs.createWriteStream, so the recording is exact. A test judges only its own uploads this way:
+     * other test files store and delete uploads in the same folder at the same time, so listing the
+     * folder would read theirs too.
      */
-    const uploadContents = (name: string) => {
-      try {
-        return fs.readFileSync(path.join(uploadsDir(), name))
-      } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-          return Buffer.alloc(0)
-        }
-        throw error
-      }
+    const recordStoredUploads = () => {
+      const writes = vi.spyOn(fs, 'createWriteStream')
+      return () =>
+        writes.mock.calls.map(([file]) => path.resolve(String(file))).filter((file) => path.dirname(file) === uploadsDir())
     }
 
-    /** Uploads still in the uploads folder that carry one of these markers. */
-    const leftoverUploads = (...markers: string[]) =>
-      fs.readdirSync(uploadsDir()).filter((name) => markers.some((marker) => uploadContents(name).includes(marker)))
+    /** The stored uploads that are still in the uploads folder. */
+    const leftover = (stored: string[]) => stored.filter((file) => fs.existsSync(file))
 
     const create = (mode = 'choir') =>
       agent.post('/api/track/create').field('name', 'test track').field('mode', mode).field('waveform', 'sine')
 
     it('stores the frames built from the MIDI files as the partials file, and keeps no MIDI file', async () => {
+      const stored = recordStoredUploads()
       const soprano = oneNote()
       const alto = oneNote()
 
       const res = await create()
-        .attach('files', soprano.bytes, 'midifile_0_soprano')
-        .attach('files', alto.bytes, 'midifile_1_alto_take_2')
+        .attach('files', soprano, 'midifile_0_soprano')
+        .attach('files', alto, 'midifile_1_alto_take_2')
         .expect(201)
 
       expect(res.body.partialFile.origName).toBe('test track_frames.txt')
@@ -342,13 +334,14 @@ describe('trackController test', () => {
         'point-type index frequency amplitude',
         'partials-count 2'
       ])
-      expect(leftoverUploads(soprano.marker, alto.marker)).toEqual([])
+      expect(stored()).toHaveLength(2)
+      expect(leftover(stored())).toEqual([])
     })
 
     it('reads a MIDI file whose name contains another kind of part name as a MIDI file only', async () => {
       const midi = oneNote()
 
-      const res = await create().attach('files', midi.bytes, 'midifile_0_my_ttsfile_take.mid').expect(201)
+      const res = await create().attach('files', midi, 'midifile_0_my_ttsfile_take.mid').expect(201)
 
       expect(res.body.partialsCount).toBe(1)
       expect(res.body.ttsFiles).toEqual([])
@@ -361,15 +354,12 @@ describe('trackController test', () => {
         unlinked.push(String(file))
         unlink(file)
       })
-      const overlapping = markedMidi([
+      const overlapping = midiFile([
         { tick: 0, length: 960, pitch: 60 },
         { tick: 480, length: 960, pitch: 62 }
       ])
 
-      await create()
-        .attach('files', oneNote().bytes, 'midifile_0_soprano')
-        .attach('files', overlapping.bytes, 'midifile_1_alto')
-        .expect(400)
+      await create().attach('files', oneNote(), 'midifile_0_soprano').attach('files', overlapping, 'midifile_1_alto').expect(400)
 
       expect(unlinked.length).toBeGreaterThanOrEqual(2)
       expect(new Set(unlinked).size).toBe(unlinked.length)
@@ -385,79 +375,91 @@ describe('trackController test', () => {
     })
 
     it('rejects a partials file together with MIDI files', async () => {
+      const stored = recordStoredUploads()
       const midi = oneNote()
 
       const res = await create()
         .attach('files', 'tests/testFiles/testPartialFile.txt', 'partialfile_testPartialFile')
-        .attach('files', midi.bytes, 'midifile_0_soprano')
+        .attach('files', midi, 'midifile_0_soprano')
         .expect(400)
 
       expect(res.body.message).toBe('A track takes either a partials file or MIDI files, not both.')
-      expect(leftoverUploads(midi.marker)).toEqual([])
+      expect(stored()).toHaveLength(2)
+      expect(leftover(stored())).toEqual([])
     })
 
     it('rejects MIDI files outside choir mode', async () => {
+      const stored = recordStoredUploads()
       const midi = oneNote()
 
-      const res = await create('nonChoir').attach('files', midi.bytes, 'midifile_0_soprano').expect(400)
+      const res = await create('nonChoir').attach('files', midi, 'midifile_0_soprano').expect(400)
 
       expect(res.body.message).toBe('MIDI files can only be used in choir mode.')
-      expect(leftoverUploads(midi.marker)).toEqual([])
+      expect(stored()).toHaveLength(1)
+      expect(leftover(stored())).toEqual([])
     })
 
     it('rejects MIDI files that leave a voice out', async () => {
+      const stored = recordStoredUploads()
       const first = oneNote()
       const third = oneNote()
 
       const res = await create()
-        .attach('files', first.bytes, 'midifile_0_soprano')
-        .attach('files', third.bytes, 'midifile_2_tenor')
+        .attach('files', first, 'midifile_0_soprano')
+        .attach('files', third, 'midifile_2_tenor')
         .expect(400)
 
       expect(res.body.message).toBe('MIDI file missing for voice 2.')
-      expect(leftoverUploads(first.marker, third.marker)).toEqual([])
+      expect(stored()).toHaveLength(2)
+      expect(leftover(stored())).toEqual([])
     })
 
     it('rejects two MIDI files for one voice', async () => {
+      const stored = recordStoredUploads()
       const first = oneNote()
       const second = oneNote()
 
       const res = await create()
-        .attach('files', first.bytes, 'midifile_0_soprano')
-        .attach('files', second.bytes, 'midifile_0_alto')
+        .attach('files', first, 'midifile_0_soprano')
+        .attach('files', second, 'midifile_0_alto')
         .expect(400)
 
       expect(res.body.message).toBe('More than one MIDI file for voice 1.')
-      expect(leftoverUploads(first.marker, second.marker)).toEqual([])
+      expect(stored()).toHaveLength(2)
+      expect(leftover(stored())).toEqual([])
     })
 
     it('rejects a track name sent twice, and keeps none of the uploads', async () => {
+      const stored = recordStoredUploads()
       const midi = oneNote()
 
       const res = await create()
         .field('name', 'second name')
-        .attach('files', midi.bytes, 'midifile_0_soprano')
+        .attach('files', midi, 'midifile_0_soprano')
         .timeout(3000)
         .expect(400)
 
       expect(res.body.message).toBe('Track name must be text.')
-      expect(leftoverUploads(midi.marker)).toEqual([])
+      expect(stored()).toHaveLength(1)
+      expect(leftover(stored())).toEqual([])
     })
 
     it('rejects a voice with overlapping notes, and keeps none of the uploads', async () => {
-      const overlapping = markedMidi([
+      const stored = recordStoredUploads()
+      const overlapping = midiFile([
         { tick: 0, length: 960, pitch: 60 },
         { tick: 480, length: 960, pitch: 62 }
       ])
       const fine = oneNote()
 
       const res = await create()
-        .attach('files', fine.bytes, 'midifile_0_soprano')
-        .attach('files', overlapping.bytes, 'midifile_1_alto')
+        .attach('files', fine, 'midifile_0_soprano')
+        .attach('files', overlapping, 'midifile_1_alto')
         .expect(400)
 
       expect(res.body.message).toBe('Voice file "alto": notes overlap at 0.500 s.')
-      expect(leftoverUploads(overlapping.marker, fine.marker)).toEqual([])
+      expect(stored()).toHaveLength(2)
+      expect(leftover(stored())).toEqual([])
       expect(await Track.countDocuments()).toBe(0)
     })
   })
