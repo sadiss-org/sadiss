@@ -1,14 +1,11 @@
-import { isAxiosError } from "axios"
 import {
   midiFilePartName,
   partialFilePartName,
   ttsFilePartName,
 } from "@server/types/UploadPartName"
 import { StoreTrack, Track } from "../types"
-import i18n from "../i18n.config"
 import apiClient from "./axiosInstance"
-
-const t = i18n.global.t
+import { messageForUser } from "./serverError"
 
 export async function getTracks() {
   const response = await apiClient.get<{ tracks: Track[] }>("/api/tracks")
@@ -22,23 +19,8 @@ const withoutExtension = (fileName: string) => {
   return extensionAt === -1 ? fileName : fileName.slice(0, extensionAt)
 }
 
-/**
- * An Error whose message is for the user: the server's own text when it rejects a request (400),
- * which says what to change, and the admin's text otherwise.
- */
-const errorForUser = (error: unknown) => {
-  if (!isAxiosError<{ message?: string }>(error)) {
-    return new Error(t("error.anErrorOccurred"))
-  }
-  if (!error.response) {
-    return new Error(t("error.noResponseFromServer"))
-  }
-  const serverText = error.response.data?.message
-  if (error.response.status === 400 && serverText) {
-    return new Error(serverText)
-  }
-  return new Error(t("error.anErrorOccurred"))
-}
+/** An Error whose message is for the user (see messageForUser). */
+const errorForUser = (error: unknown) => new Error(messageForUser(error))
 
 /** Sends a new track. Fails with an Error whose message is for the user. */
 export async function storeTrack(trackData: StoreTrack) {

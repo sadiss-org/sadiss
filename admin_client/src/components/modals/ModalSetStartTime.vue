@@ -2,6 +2,7 @@
 import { ref } from "vue"
 import { VueFinalModal } from "vue-final-modal"
 import { setStartTime } from "../../api"
+import { messageForUser } from "../../api/serverError"
 import { formattedTimeToChunks } from "../../utils/formatTime"
 
 const props = defineProps<{
@@ -43,9 +44,9 @@ const handleSetStartTimeClick = async () => {
     }
 
     console.log(response.data)
-  } catch (error: any) {
+  } catch (error) {
     console.log(error)
-    errorMessage.value = error.response.data.message
+    errorMessage.value = messageForUser(error)
   }
 }
 </script>
