@@ -11,15 +11,39 @@ set -u
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root" || exit 1
 
-remote_head="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null)"
-if [ -n "$remote_head" ]; then
-  range="$remote_head..HEAD"
-else
-  # A branch that has never been pushed: compare against the default branch.
-  range="master..HEAD"
-fi
+remote="${1:-origin}"
+no_commit="0000000000000000000000000000000000000000"
 
-changed="$(git diff --name-only "$range" 2>/dev/null)"
+# The remote's default branch as last fetched, for a branch the remote does not have yet.
+default_branch="$(git rev-parse --verify -q "refs/remotes/$remote/HEAD" ||
+  git rev-parse --verify -q "refs/remotes/$remote/master" ||
+  git rev-parse --verify -q master)"
+
+# Git names each ref being pushed on standard input: local ref, local commit, remote ref, remote
+# commit. The files to check are the ones the pushed commits change: since the remote's commit
+# when the push only adds to it, otherwise (a new branch, or one rebased and force-pushed) since
+# the commit the branch left the default branch at. A deleted ref has nothing to check.
+changed=""
+while read -r _local_ref local_commit _remote_ref remote_commit; do
+  if [ "$local_commit" = "$no_commit" ]; then
+    continue
+  fi
+  if [ "$remote_commit" != "$no_commit" ] && git merge-base --is-ancestor "$remote_commit" "$local_commit" 2>/dev/null; then
+    base="$remote_commit"
+  else
+    base="$(git merge-base "$local_commit" "$default_branch" 2>/dev/null)"
+  fi
+  if [ -n "$base" ]; then
+    files="$(git diff --name-only "$base" "$local_commit")"
+  else
+    # Nothing to compare with (a branch with no history in common, or no default branch known):
+    # every file the pushed commit holds counts as changed, so every package is checked.
+    files="$(git ls-tree -r --name-only "$local_commit")"
+  fi
+  changed="$changed
+$files"
+done
+changed="$(echo "$changed" | sed '/^$/d')"
 if [ -z "$changed" ]; then
   echo "pre-push: nothing to check"
   exit 0
