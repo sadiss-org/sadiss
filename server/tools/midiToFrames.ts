@@ -18,16 +18,14 @@ const SILENT = 0.000001
 const DEFAULT_MICROSECONDS_PER_BEAT = 500000
 
 /**
- * The fade every note gets, as the Max patch that used to do this conversion writes it: points at a
- * fraction of the note's length, with a level from 0 to 1. Fast rise, drop to half, hold, fade out.
+ * The fade every note gets, in seconds: rise to full, drop to half, hold, fade out. A note shorter
+ * than the whole fade gets the same shape squeezed proportionally to fit its length.
  */
-const ENVELOPE = [
-  { at: 0, level: SILENT },
-  { at: 0.1, level: 1 },
-  { at: 0.2, level: 0.5 },
-  { at: 0.7, level: 0.5 },
-  { at: 1, level: SILENT }
-]
+const ATTACK_SECONDS = 0.02
+const DECAY_SECONDS = 0.04
+const RELEASE_SECONDS = 0.04
+const SUSTAIN_LEVEL = 0.5
+const ENVELOPE_SECONDS = ATTACK_SECONDS + DECAY_SECONDS + RELEASE_SECONDS
 
 interface Note {
   start: number
@@ -145,18 +143,31 @@ const tempoMap = (events: { tick: number; event: MidiEvent }[], ticksPerBeat: nu
 }
 
 /**
- * One partial through all of a voice's notes: each note at its pitch with the envelope stretched over
- * its length. Between two notes the amplitude stays silent while the frequency glides to the next
- * pitch, as Spear interpolates it.
+ * One partial through all of a voice's notes: each note at its pitch with the fixed fade, squeezed to
+ * fit a note shorter than the fade. Between two notes the amplitude stays silent while the frequency
+ * glides to the next pitch, as Spear interpolates it.
  */
-const breakpointsOf = (notes: Note[]): Breakpoint[] =>
-  notes.flatMap((note) =>
-    ENVELOPE.map(({ at, level }) => ({
-      time: note.start + at * (note.end - note.start),
-      freq: 440 * 2 ** ((note.pitch - 69) / 12),
-      amp: amplitude(note.velocity * level)
-    }))
-  )
+const breakpointsOf = (notes: Note[]): Breakpoint[] => notes.flatMap(breakpointsOfNote)
+
+const breakpointsOfNote = (note: Note): Breakpoint[] => {
+  const fit = Math.min(1, (note.end - note.start) / ENVELOPE_SECONDS)
+  const freq = 440 * 2 ** ((note.pitch - 69) / 12)
+  const point = (time: number, level: number) => ({
+    time,
+    freq,
+    amp: amplitude(note.velocity * level)
+  })
+  const attackEnd = note.start + ATTACK_SECONDS * fit
+  const decayEnd = attackEnd + DECAY_SECONDS * fit
+  const releaseStart = Math.max(decayEnd, note.end - RELEASE_SECONDS * fit)
+  return [
+    point(note.start, SILENT),
+    point(attackEnd, 1),
+    point(decayEnd, SUSTAIN_LEVEL),
+    point(releaseStart, SUSTAIN_LEVEL),
+    point(note.end, SILENT)
+  ]
+}
 
 /** The Max patch's level to amplitude: 0.6 dB per velocity step below 128, silent below 0.5. */
 const amplitude = (gain: number) => (gain < 0.5 ? SILENT : 10 ** (((gain - 128) * 0.6) / 20))

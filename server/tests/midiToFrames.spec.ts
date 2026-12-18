@@ -97,7 +97,7 @@ const rejectionOf = (run: () => unknown) => {
 }
 
 describe('midiToFrames', () => {
-  it('turns the example MIDI file into the frames Spear writes for it', () => {
+  it('writes the example MIDI file at the times and pitches of the Spear frames file', () => {
     const expected = parseFrames(fs.readFileSync(testFile('MidiTest_Sadiss2026_frames.txt'), 'utf-8'))
 
     const actual = parseFrames(midiToFrames([fixtureVoice()]))
@@ -111,28 +111,39 @@ describe('midiToFrames', () => {
       frame.partials.forEach((partial, j) => {
         // Spear stores frequencies as 32-bit floats, so they differ in the third decimal place at most.
         expect(Math.abs(partial.freq - want.partials[j].freq)).toBeLessThan(1e-3)
-        expect(Math.abs(partial.amp - want.partials[j].amp)).toBeLessThan(2e-6)
       })
     })
   })
 
-  it('gives each note the envelope the Max patch writes', () => {
-    // The Max patch's partials file lists time, frequency and amplitude of each breakpoint.
-    const partialsText = fs.readFileSync(testFile('MidiTest_Sadiss2026_partials.txt'), 'utf-8').trim().split('\n')
-    const values = partialsText[partialsText.length - 1].split(' ').map(Number)
-    const breakpoints = []
-    for (let i = 0; i < values.length; i += 3) {
-      breakpoints.push({ time: values[i], freq: values[i + 1], amp: values[i + 2] })
-    }
-    expect(breakpoints.length).toBe(20)
+  it('gives every note a fixed envelope in milliseconds rather than fractions of its length', () => {
+    const { frames } = parseFrames(midiToFrames([voice('one', [{ tick: 0, length: 960, pitch: 60 }])]))
+    const ampAt = (time: number) => frameAt(frames, time)?.partials[0].amp
 
-    const { frames } = parseFrames(midiToFrames([fixtureVoice()]))
+    expect(ampAt(0)).toBeCloseTo(0.000001, 6)
+    expect(ampAt(0.01)).toBeCloseTo(0.0045605, 5)
+    expect(ampAt(0.02)).toBeCloseTo(0.00912, 5)
+    expect(ampAt(0.06)).toBeCloseTo(0.001148, 5)
+    expect(ampAt(0.96)).toBeCloseTo(0.001148, 5)
+    expect(ampAt(0.98)).toBeCloseTo(0.0005746, 5)
+    expect(ampAt(1)).toBeCloseTo(0.000001, 6)
+  })
 
-    for (const breakpoint of breakpoints) {
-      const [partial] = frameAt(frames, breakpoint.time)?.partials ?? []
-      expect(Math.abs(partial.freq - breakpoint.freq)).toBeLessThan(1e-6)
-      expect(partial.amp).toBeCloseTo(breakpoint.amp, 6)
-    }
+  it('keeps the attack short on a 30 second note', () => {
+    const { frames } = parseFrames(midiToFrames([voice('long', [{ tick: 0, length: 960 * 30, pitch: 60 }])]))
+
+    expect(frameAt(frames, 0.02)?.partials[0].amp).toBeCloseTo(0.00912, 5)
+    expect(frameAt(frames, 1)?.partials[0].amp).toBeCloseTo(0.001148, 5)
+  })
+
+  it('scales the fixed envelope down to fit a note shorter than it', () => {
+    // 48 ticks at 120 bpm and 480 ticks per beat are 50 ms, half the 100 ms envelope.
+    const { frames } = parseFrames(midiToFrames([voice('short', [{ tick: 0, length: 48, pitch: 60 }])]))
+
+    expect(frames[frames.length - 1].time).toBeCloseTo(0.05, 6)
+    expect(frameAt(frames, 0.01)?.partials[0].amp).toBeCloseTo(0.00912, 5)
+    expect(frameAt(frames, 0.03)?.partials[0].amp).toBeCloseTo(0.001148, 5)
+    expect(frameAt(frames, 0.04)?.partials[0].amp).toBeCloseTo(0.0005746, 5)
+    expect(frameAt(frames, 0.05)?.partials[0].amp).toBeCloseTo(0.000001, 6)
   })
 
   it('numbers the partials by voice and drops a voice from the frames once its last note has ended', () => {
@@ -292,8 +303,8 @@ describe('midiToFrames', () => {
     const { frames } = parseFrames(midiToFrames([{ name: 'repeat', bytes: midiBytes([sameTick]) }]))
 
     expect(frames[frames.length - 1].time).toBe(2)
-    // The second note has its own attack: a tenth into it, the fade is at its peak.
-    expect(frameAt(frames, 1.1)?.partials[0].amp).toBeCloseTo(0.00912, 6)
+    // The second note has its own attack: 20 ms in, the fade is at its peak.
+    expect(frameAt(frames, 1.02)?.partials[0].amp).toBeCloseTo(0.00912, 5)
   })
 
   it('rejects a voice without notes', () => {
