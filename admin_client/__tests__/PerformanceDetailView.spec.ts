@@ -368,9 +368,8 @@ describe("PerformanceDetailView: removing the track the server is playing", () =
 describe("PerformanceDetailView: a linked track that became private", () => {
   const privateLink = {
     hidden: true as const,
+    _id: "track-private",
     trackPerformanceId: "tp-private",
-    sortOrder: 2,
-    startTime: 42,
   }
   const thirdTrack = {
     ...buildTrack(),
@@ -410,6 +409,32 @@ describe("PerformanceDetailView: a linked track that became private", () => {
 
     expect(vi.mocked(deleteTrackFromPerformance)).toHaveBeenCalledWith("tp-private")
     expect(wrapper.findAll(".list-entry")).toHaveLength(2)
+  })
+
+  it("cannot be removed while the server is playing it", async () => {
+    const wrapper = await mountView()
+    const adminInfo = {
+      activePerformancesCount: 1,
+      connectedClientsCount: 0,
+      serverProtocolVersion: 1,
+      playback: {
+        playing: true,
+        trackId: privateLink._id,
+        chunkIndex: 3,
+        totalChunks: 120,
+        loop: true,
+      },
+    }
+    for (const socket of FakeWebSocket.opened.filter(open => !open.closed)) {
+      socket.receive(JSON.stringify({ message: "adminInfo", adminInfo }))
+    }
+    await flushPromises()
+
+    const removeButton = wrapper.findAll(".list-entry .button-secondary")[1]
+    expect(removeButton.attributes("disabled")).toBeDefined()
+    expect(removeButton.attributes("title")).toBe(
+      i18n.global.t("stop_playback_before_removing")
+    )
   })
 
   it("cannot be selected", async () => {

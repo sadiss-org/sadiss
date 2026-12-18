@@ -57,8 +57,8 @@ const privateTracksIn = async (performance: SadissPerformanceDocument) => {
       isPublic: { $ne: true },
       ...notDeleted
     },
-    'name creator'
-  ).populate<{ creator: Owner }>('creator', 'username')
+    '_id'
+  )
 }
 
 /**

@@ -39,6 +39,15 @@ export const getPerformanceWithTracks = async (req: Request, res: Response, next
       return orderA - orderB
     })
 
+    const hiddenLinkIds = trackPerformances.filter((link) => !link.track).map((link) => link._id)
+    const hiddenTrackIds = new Map(
+      hiddenLinkIds.length
+        ? (
+            await TrackPerformance.find({ _id: { $in: hiddenLinkIds } }, 'track').lean()
+          ).map((link) => [String(link._id), String(link.track)])
+        : []
+    )
+
     const tracks = trackPerformances.map((trackPerformance) => {
       const track = trackPerformance.track
       const trackPerformanceId = trackPerformance._id
@@ -46,9 +55,13 @@ export const getPerformanceWithTracks = async (req: Request, res: Response, next
       const startTime = trackPerformance.startTime || 0
 
       // A link whose track the account cannot see stays in place as a
-      // placeholder, without its track's fields.
+      // placeholder, with only the ids its row uses and no track fields.
       if (!track) {
-        return { hidden: true, trackPerformanceId, sortOrder, startTime }
+        return {
+          hidden: true,
+          _id: hiddenTrackIds.get(String(trackPerformanceId)),
+          trackPerformanceId
+        }
       }
 
       return { ...track, trackPerformanceId, sortOrder, startTime }

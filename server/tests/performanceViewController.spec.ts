@@ -120,9 +120,8 @@ describe('getPerformanceWithTracks', () => {
       expect(after.body.performance.tracks).toEqual([
         {
           hidden: true,
-          trackPerformanceId: link._id.toString(),
-          sortOrder: 1,
-          startTime: 7
+          _id: track._id.toString(),
+          trackPerformanceId: link._id.toString()
         }
       ])
     })

@@ -7,6 +7,6 @@ import { Track } from "."
  */
 type PerformanceTrack =
   | (Omit<Track, "creator"> & { creator: string })
-  | { hidden: true; trackPerformanceId: string; sortOrder: number; startTime: number }
+  | { hidden: true; _id: string; trackPerformanceId: string }
 
 export default PerformanceTrack

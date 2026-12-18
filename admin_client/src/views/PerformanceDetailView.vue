@@ -191,7 +191,7 @@ const playingTrackId = computed(() => {
 })
 
 const isPlayingTrack = (track: PerformanceTrack) =>
-  isVisibleTrack(track) && track._id === playingTrackId.value
+  track._id === playingTrackId.value
 
 const clientsConnectedToPerformanceByChoirId = computed(() =>
   voiceCounts(
