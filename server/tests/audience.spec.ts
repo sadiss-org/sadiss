@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { performanceOfDevice, webSocketAudience } from '../lib/audience'
-import { SadissWebSocketServer } from '../lib/SadissWebsocket'
+import { ConnectionRole, SadissWebSocketServer } from '../lib/SadissWebsocket'
 
 /**
  * Picking a performance's listeners out of every open connection.
@@ -12,11 +12,11 @@ import { SadissWebSocketServer } from '../lib/SadissWebsocket'
 const PERFORMANCE = '650000000000000000000001'
 const OTHER_PERFORMANCE = '650000000000000000000002'
 
-const connection = (id: string, attributes: { performanceId?: unknown; isAdmin?: boolean; choirId?: number } = {}) => ({
+const connection = (id: string, attributes: { performanceId?: unknown; role?: ConnectionRole; choirId?: number } = {}) => ({
   id,
   choirId: attributes.choirId ?? 0,
   ttsLang: { iso: 'en-US', lang: 'English' },
-  isAdmin: attributes.isAdmin ?? false,
+  role: attributes.role ?? 'device',
   performanceId: attributes.performanceId ?? PERFORMANCE,
   safely: [] as string[],
   rawly: [] as string[],
@@ -45,7 +45,7 @@ describe('the audience of a performance', () => {
   // the device's audio.
   it('leaves out an admin watching the performance', () => {
     const device = connection('device')
-    const admin = connection('admin', { isAdmin: true })
+    const admin = connection('admin', { role: 'admin' })
 
     expect(audienceOver(device, admin)().map((d) => d.id)).toEqual(['device'])
   })
@@ -88,7 +88,8 @@ describe('the performance a connection plays as a device', () => {
   })
 
   it('is none for an admin watching it, or a connection that has not said', () => {
-    expect(performanceOfDevice(connection('admin', { isAdmin: true }))).toBe('')
+    expect(performanceOfDevice(connection('admin', { role: 'admin' }))).toBe('')
+    expect(performanceOfDevice(connection('controller', { role: 'controller' }))).toBe('')
     expect(performanceOfDevice(connection('new', { performanceId: '' }))).toBe('')
   })
 })

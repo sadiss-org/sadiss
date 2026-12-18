@@ -28,7 +28,7 @@ const device = (): { -readonly [K in keyof Connection]: Connection[K] } => ({
   id: 'phone',
   readyState: WebSocket.OPEN,
   performanceId: '',
-  isAdmin: false,
+  role: 'device',
   openedAt: 0,
   choirId: 0,
   ttsLang: { iso: 'en-US', lang: 'English' },

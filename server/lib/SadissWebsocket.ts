@@ -3,15 +3,21 @@ import { logger } from '../tools'
 import { DeviceIdentity, UNVERSIONED_PROTOCOL_VERSION } from '../types'
 import { CloseReason } from './logRecords'
 
+/**
+ * What a connection registered as. Every connection starts as a device, the
+ * role of a phone. Admin (the operator's interface) and controller (an external
+ * controller such as the Max patch) are given only after the login and
+ * visibility check, and a connection that has one keeps it.
+ */
+export type ConnectionRole = 'device' | 'admin' | 'controller'
+
 export class SadissWebSocket extends WebSocket {
   id = ''
   choirId = -1
   ttsLang = { iso: '', lang: '' }
   /** The wire protocol this connection speaks, announced in its handshake. */
   protocolVersion = UNVERSIONED_PROTOCOL_VERSION
-  isAdmin = false
-  /** An external controller following a performance, such as the Max patch. */
-  isController = false
+  role: ConnectionRole = 'device'
   /**
    * The account that opened this connection, empty if it carried no valid login.
    * Devices are anonymous, so this is empty for every phone. See lib/adminAuth.ts.

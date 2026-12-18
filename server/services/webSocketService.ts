@@ -17,7 +17,7 @@ import { performanceLogFiles } from './performanceLogFiles'
 import { createConnectionLog } from './connectionLog'
 import { startHealthSampler } from '../lib/serverHealth'
 import { v4 as uuidv4 } from 'uuid'
-import { SadissWebSocketServer, SadissWebSocket } from '../lib/SadissWebsocket'
+import { ConnectionRole, SadissWebSocketServer, SadissWebSocket } from '../lib/SadissWebsocket'
 import { AdminRegistrationMessage, readInboundMessage } from '../lib/inboundMessage'
 import { authenticatedUserId } from '../lib/adminAuth'
 import { objectIdFrom } from '../lib/objectId'
@@ -39,6 +39,9 @@ import {
  * state, and a lost one costs a second.
  */
 const ADMIN_INFO_INTERVAL_MS = 1000
+
+/** How each role is named in the server's console. */
+const ROLE_NAMES: Record<ConnectionRole, string> = { device: 'Client', admin: 'Admin', controller: 'Controller' }
 
 /** How often the server's health is sampled into the server-wide log. */
 const HEALTH_EVERY_MS = 5000
@@ -155,8 +158,8 @@ const registerDevice = (client: SadissWebSocket, clientInfo: ClientInfoMessage) 
   // An admin or controller follows only a performance its login was checked
   // against, and a device registration would move it to another without that
   // check, so a connection keeps the role it registered with.
-  if (client.isAdmin || client.isController) {
-    logger.warn(`Refused device registration from client ${client.id}: it already registered as admin or controller`)
+  if (client.role !== 'device') {
+    logger.warn(`Refused device registration from client ${client.id}: it already registered as ${client.role}`)
     return
   }
 
@@ -240,7 +243,7 @@ const registerAdmin = async (wss: SadissWebSocketServer, client: SadissWebSocket
     return
   }
 
-  client.isAdmin = true
+  client.role = 'admin'
   connectionLog.identified(client)
 
   if (registration.performanceId) {
@@ -273,7 +276,7 @@ const registerController = async (client: SadissWebSocket, registration: Control
     return
   }
 
-  client.isController = true
+  client.role = 'controller'
   client.performanceId = registration.performanceId
   connectionLog.identified(client)
 
@@ -311,11 +314,7 @@ const watchConnections = (wss: SadissWebSocketServer, options?: HeartbeatOptions
       // The socket is already terminated, but ws reports the close only on a
       // later tick, so the reason set here is the one the close handler reads.
       client.closeReason = 'heartbeat'
-      logger.info(
-        `${client.isAdmin ? 'Admin' : client.isController ? 'Controller' : 'Client'} went quiet and was given up on! id: ${
-          client.id
-        }`
-      )
+      logger.info(`${ROLE_NAMES[client.role]} went quiet and was given up on! id: ${client.id}`)
     },
     (client) => limitsFor(client, options?.quiet ?? LIMITS_FOR_A_QUIET_PEER),
     options?.tickMs ?? DEFAULT_TICK_MS
@@ -325,9 +324,9 @@ const watchConnections = (wss: SadissWebSocketServer, options?: HeartbeatOptions
 const startAdminInfoUpdates = (wss: SadissWebSocketServer, intervalMs: number) => {
   const updates = setInterval(() => {
     for (const client of wss.clients) {
-      if (client.isAdmin) {
+      if (client.role === 'admin') {
         client.safeSend(JSON.stringify(createAdminInfoMessage(wss, client.performanceId)))
-      } else if (client.isController) {
+      } else if (client.role === 'controller') {
         client.safeSend(JSON.stringify(createControllerInfoMessage(client.performanceId)))
       }
     }
