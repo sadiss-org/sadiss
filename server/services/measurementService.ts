@@ -30,6 +30,8 @@ export interface MeasurementService {
   handleMeasure(client: MeasurementClient, message: MeasureMessage): void
   /** The active config wrapped as a server→client message, for a device speaking `protocolVersion`. */
   buildConfigMessage(protocolVersion: number): MeasureConfigMessage
+  /** The active config for an external controller, which never sends a report. */
+  buildControllerConfigMessage(): MeasureConfigMessage
   /** How often devices are currently told to report. */
   reportingIntervalMs(): number
   /** Replace the active config at runtime (tunable without an app rebuild). */
@@ -66,6 +68,10 @@ export const createMeasurementService = ({
       // so they get the message older servers sent.
       const askForReport = protocolVersion >= PROTOCOL_VERSION_WITH_REPORTS && reportsWanted()
       return { message: 'measureConfig', config: askForReport ? { ...activeConfig, report: true } : activeConfig }
+    },
+
+    buildControllerConfigMessage() {
+      return { message: 'measureConfig', config: activeConfig }
     },
 
     reportingIntervalMs() {

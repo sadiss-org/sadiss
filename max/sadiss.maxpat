@@ -488,6 +488,24 @@
      ],
      "text": "print trackstop"
     }
+   },
+   {
+    "box": {
+     "id": "obj-details",
+     "maxclass": "message",
+     "numinlets": 1,
+     "numoutlets": 1,
+     "outlettype": [
+      ""
+     ],
+     "patching_rect": [
+      24,
+      366,
+      520,
+      22
+     ],
+     "text": ""
+    }
    }
   ],
   "lines": [
@@ -778,6 +796,18 @@
      ],
      "destination": [
       "obj-umenu",
+      0
+     ]
+    }
+   },
+   {
+    "patchline": {
+     "source": [
+      "obj-route",
+      5
+     ],
+     "destination": [
+      "obj-details",
       0
      ]
     }

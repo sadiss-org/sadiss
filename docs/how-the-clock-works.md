@@ -22,7 +22,7 @@ far its own clock sits from the server's, and schedules audio accordingly.
 ## Step 1 — A device measures its offset to the server
 
 Every few seconds each phone performs an NTP-style exchange over the WebSocket it
-already holds open (see [serverClock.ts](../app/src/composables/serverClock.ts)
+already holds open (see [serverClock.js](../shared/serverClock.js)
 and [measurementController.ts](../app/src/composables/measurementController.ts)):
 
 1. Phone sends `measure` stamped with `t0 = performance.now()` (its local clock, ms).

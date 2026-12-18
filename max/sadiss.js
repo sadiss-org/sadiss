@@ -9,6 +9,8 @@ const CONTROLLER_PROTOCOL_VERSION = 1
 const CONFIG_FILE = path.join(__dirname, 'config.json')
 const TRACK_TIME_INTERVAL_MS = 50
 const REGISTRATION_TIMEOUT_MS = 5000
+/** Refusals that can pass on a later try; any other one needs config.json or the patch changed. */
+const RETRYABLE_REJECTIONS = ['noLogin', 'unavailable']
 const RECONNECT_MIN_MS = 1000
 const RECONNECT_MAX_MS = 10000
 
@@ -37,10 +39,21 @@ const setStatus = (status) => {
   emit(['status', status])
 }
 
-const reportError = (error) => {
+/** A failure only a change to config.json can fix, so trying again cannot help. */
+class ConfigError extends Error {}
+
+/** The message of a failed request or step. A refused connection carries only a code. */
+const messageOf = (error) => {
   const response = error && error.response
   const serverMessage = response && response.data && response.data.message
-  const message = typeof serverMessage === 'string' ? serverMessage : error instanceof Error ? error.message : String(error)
+  if (typeof serverMessage === 'string') return serverMessage
+  if (!(error instanceof Error)) return String(error)
+  if (error.message) return error.message
+  return error.code ? `Could not reach the server (${error.code}).` : 'Unknown error.'
+}
+
+const reportError = (error) => {
+  const message = messageOf(error)
   log('Error:', message)
   emit(['error', message])
 }
@@ -69,8 +82,11 @@ const login = async () => {
     { email: config.email, password: config.password },
     { validateStatus: () => true }
   )
+  if (response.status >= 400 && response.status < 500) {
+    throw new ConfigError('Login failed. Check email and password in config.json.')
+  }
   if (response.status !== 200) {
-    throw new Error('Login failed. Check email and password in config.json.')
+    throw new Error(`Login failed with status ${response.status}.`)
   }
   const setCookies = response.headers['set-cookie'] || []
   cookie = setCookies.map((entry) => entry.split(';')[0]).join('; ')
@@ -108,14 +124,22 @@ const emitTracks = () => {
   emit(['performance', performanceName])
   emit(['tracklist', 'clear'])
   for (const track of tracks) {
-    emit(['tracklist', `append ${track.name}`])
+    emit(['tracklist', 'append', track.name])
   }
   const index = tracks.findIndex((track) => track._id === (currentPlayback && currentPlayback.trackId))
   if (index !== -1) emit(['playing', index])
 }
 
 const refreshPerformance = async () => {
-  const data = await apiRequest('get', `/api/performance/${encodeURIComponent(config.performanceId)}/with-tracks`)
+  let data
+  try {
+    data = await apiRequest('get', `/api/performance/${encodeURIComponent(config.performanceId)}/with-tracks`)
+  } catch (err) {
+    const status = err.response && err.response.status
+    // Not found, or refused with a reason: this account cannot follow that performance.
+    if (status === 404 || status === 403) throw new ConfigError(`${messageOf(err)} Check performanceId in config.json.`)
+    throw err
+  }
   performanceName = data.performance.name
   tracks = data.performance.tracks || []
   if (selectedIndex >= tracks.length) selectedIndex = -1
@@ -127,10 +151,7 @@ const describeTrack = (index) => {
   if (!track) return
   selectedIndex = index
   emit(['selected', index])
-  emit([
-    'trackdetails',
-    `set ${track.name} - ${track.mode} - waveform: ${track.waveform} - tts rate: ${track.ttsRate}`
-  ])
+  emit(['trackdetails', 'set', `${track.name} - ${track.mode} - waveform: ${track.waveform} - tts rate: ${track.ttsRate}`])
 }
 
 const startMeasureTimer = (intervalMs) => {
@@ -156,7 +177,8 @@ const emitTrackTime = () => {
   const length = currentPlayback.trackLengthS
   if (length > 0) {
     if (currentPlayback.loop) {
-      trackTimeS = ((trackTimeS % length) + length) % length
+      // Negative only during the lead before the first round, which is not wrapped.
+      if (trackTimeS >= 0) trackTimeS %= length
     } else {
       trackTimeS = Math.min(trackTimeS, length)
     }
@@ -242,12 +264,20 @@ const handleServerMessage = (raw) => {
       markRegistered()
       applyPlayback(message.controllerInfo && message.controllerInfo.playback)
       break
-    case 'controllerRejected':
+    case 'controllerRejected': {
+      const reason = message.reason || 'Controller rejected.'
+      emit(['error', reason])
+      if (RETRYABLE_REJECTIONS.includes(message.code)) {
+        // A login the socket did not carry is renewed on the next try.
+        if (message.code === 'noLogin') cookie = ''
+        if (ws) ws.close()
+        break
+      }
       fatal = true
-      setStatus(`error: ${message.reason || 'controller rejected'}`)
-      emit(['error', message.reason || 'Controller rejected.'])
+      setStatus(`error: ${reason}`)
       if (ws) ws.close()
       break
+    }
   }
 }
 
@@ -271,15 +301,9 @@ const scheduleReconnect = (reason) => {
   if (reconnectTimer) return
   const delay = reconnectDelay
   reconnectDelay = Math.min(RECONNECT_MAX_MS, reconnectDelay * 2)
-  reconnectTimer = setTimeout(async () => {
+  reconnectTimer = setTimeout(() => {
     reconnectTimer = undefined
-    try {
-      await refreshPerformance()
-      openSocket()
-    } catch (err) {
-      reportError(err)
-      scheduleReconnect('reconnecting')
-    }
+    connectOrRetry()
   }, delay)
 }
 
@@ -313,9 +337,20 @@ const openSocket = () => {
   })
 }
 
-const connect = async () => {
-  await refreshPerformance()
-  openSocket()
+/** Connects, and on failure tries again later unless only config.json can fix it. */
+const connectOrRetry = async () => {
+  try {
+    await refreshPerformance()
+    openSocket()
+  } catch (err) {
+    reportError(err)
+    if (err instanceof ConfigError) {
+      fatal = true
+      setStatus(`error: ${err.message}`)
+      return
+    }
+    scheduleReconnect('reconnecting')
+  }
 }
 
 const init = async () => {
@@ -323,7 +358,9 @@ const init = async () => {
   const sharedClock = await import(pathToFileURL(path.join(__dirname, '..', 'shared', 'serverClock.js')).href)
   clock = new sharedClock.ServerClock()
   log('SADISS Max connector starting')
-  await connect()
+  // The server may not be reachable yet when the patch opens, at a venue
+  // whose network comes up after Max.
+  await connectOrRetry()
 }
 
 Max.addHandler('getTracks', async () => {

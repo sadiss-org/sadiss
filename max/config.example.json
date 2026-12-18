@@ -1,5 +1,5 @@
 {
-  "serverUrl": "https://sadiss.net",
+  "serverUrl": "https://sadiss.net/server",
   "wsUrl": "wss://sadiss.net/ws/",
   "email": "you@example.com",
   "password": "your-password",

@@ -22,11 +22,32 @@ export interface ControllerRegistrationMessage {
   protocolVersion: number
 }
 
-/** Server -> client: the controller protocol version is not supported. */
+/**
+ * Why a controller registration was refused. `unsupportedVersion` and
+ * `notVisible` stay true until the controller's install or config changes;
+ * `noLogin` and `unavailable` can pass on a later try.
+ */
+export type ControllerRejection = 'unsupportedVersion' | 'noLogin' | 'notVisible' | 'unavailable'
+
+const REJECTION_REASONS: Record<ControllerRejection, string> = {
+  unsupportedVersion: 'Unsupported controller protocol version.',
+  noLogin: 'The connection carried no valid login.',
+  notVisible: 'This account may not see that performance.',
+  unavailable: 'Could not check access to that performance. Try again.'
+}
+
+/** Server -> client: the controller registration was refused. */
 export interface ControllerRejectedMessage {
   message: 'controllerRejected'
+  code: ControllerRejection
   reason: string
 }
+
+export const controllerRejectedMessage = (code: ControllerRejection): ControllerRejectedMessage => ({
+  message: 'controllerRejected',
+  code,
+  reason: REJECTION_REASONS[code]
+})
 
 /**
  * Where a performance's playback is at `serverTime`, for a controller that
@@ -40,7 +61,11 @@ export type ControllerPlayback =
       loop: boolean
       /** Server epoch time, in seconds, when this snapshot was taken. */
       serverTime: number
-      /** Track position, in seconds, at `serverTime`; negative during the chunk lead. */
+      /**
+       * Track position, in seconds, at `serverTime`. Negative only during the
+       * chunk lead before the first round; a looping track is reported within
+       * its current round.
+       */
       trackTimeS: number
       /** The track's played length, in seconds, that a looping track wraps at. */
       trackLengthS: number

@@ -67,14 +67,18 @@ describe('a playback session snapshot for a controller', () => {
     expect(session.controllerProgress(102)).toMatchObject({ trackTimeS: 2 })
   })
 
-  it('moves track time back to the start of a round when a looping track wraps', () => {
+  it('reports a looping track within its round, and negative only during the first lead', () => {
     const session = new PlaybackSession('perf', 'track', [frame(), frame()], 0, true, settings)
     session.start(100, audience, noLog)
 
+    expect(session.controllerProgress(100)).toMatchObject({ trackTimeS: -2 })
+
+    // By now the last chunk of the first round has been sent, while it is still sounding.
     vi.advanceTimersByTime(3000)
 
+    expect(session.controllerProgress(103)).toMatchObject({ trackTimeS: 1 })
     expect(session.controllerProgress(104)).toMatchObject({ playing: true, trackTimeS: 0, trackLengthS: 2 })
-    expect(session.controllerProgress(103)).toMatchObject({ trackTimeS: -1 })
+    expect(session.controllerProgress(105.5)).toMatchObject({ trackTimeS: 1.5 })
   })
 
   it('says nothing is playing after the session stops', () => {

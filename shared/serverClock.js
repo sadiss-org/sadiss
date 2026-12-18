@@ -10,14 +10,39 @@
  *
  * Pure and dependency-free, shared between the phone app and the Max controller
  * so both apply the same rule.
+ *
+ * Plain JavaScript so Max's Node can load it without a build step; the types
+ * in the JSDoc are checked under the app's strict TypeScript settings.
+ */
+// @ts-check
+
+/**
+ * The four timestamps of one measurement round trip.
+ * @typedef {object} RoundTrip
+ * @property {number} t0 Client performance.now (ms) when the ping was sent.
+ * @property {number} serverRecv Server Date.now (ms) when it received the ping.
+ * @property {number} serverSend Server Date.now (ms) when it sent the response.
+ * @property {number} t3 Client performance.now (ms) when the response arrived.
  */
 
-/** Round-trip time (ms), excluding time spent on the server. */
+/**
+ * Round-trip time (ms), excluding time spent on the server.
+ * @param {RoundTrip} r
+ * @returns {number}
+ */
 export const roundTripRtt = (r) => r.t3 - r.t0 - (r.serverSend - r.serverRecv)
 
-/** NTP offset (ms): server clock minus client performance.now. */
+/**
+ * NTP offset (ms): server clock minus client performance.now.
+ * @param {RoundTrip} r
+ * @returns {number}
+ */
 export const roundTripOffset = (r) => (r.serverRecv - r.t0 + (r.serverSend - r.t3)) / 2
 
+/**
+ * @param {number[]} xs
+ * @returns {number}
+ */
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b)
   const mid = Math.floor(s.length / 2)
@@ -33,9 +58,13 @@ export class ServerClock {
    *                        explain before pre-step samples are discarded
    */
   constructor(windowSize = 20, keepFraction = 0.5, stepThresholdMs = 1000) {
+    /** @readonly */
     this.windowSize = windowSize
+    /** @readonly */
     this.keepFraction = keepFraction
+    /** @readonly */
     this.stepThresholdMs = stepThresholdMs
+    /** @private @type {{ rtt: number; offset: number }[]} */
     this.samples = []
   }
 
@@ -46,6 +75,8 @@ export class ServerClock {
    * the offset shifts by more than network asymmetry (at most half the round-trip time
    * of each estimate) can account for. Clearing pre-step samples lets the clock re-lock
    * on that round trip instead of waiting for the window to flush.
+   * @param {RoundTrip} r
+   * @returns {void}
    */
   add(r) {
     const sample = { rtt: roundTripRtt(r), offset: roundTripOffset(r) }
@@ -60,7 +91,10 @@ export class ServerClock {
     if (this.samples.length > this.windowSize) this.samples.shift()
   }
 
-  /** Current offset estimate (ms), or null before any round trip. */
+  /**
+   * Current offset estimate (ms), or null before any round trip.
+   * @returns {number | null}
+   */
   offsetMs() {
     return this.estimate()?.offsetMs ?? null
   }
@@ -69,6 +103,7 @@ export class ServerClock {
    * The offset estimate with what it rests on: the median round trip of the
    * round trips it is made from, and how many the window holds. Null before any
    * round trip.
+   * @returns {{ offsetMs: number; rttMs: number; roundTrips: number } | null}
    */
   estimate() {
     if (!this.samples.length) return null
@@ -80,6 +115,8 @@ export class ServerClock {
   /**
    * Estimated shared time in seconds for a given local clock reading (ms).
    * Returns -1 (the player's "no value" sentinel) until the first round trip lands.
+   * @param {number} perfNowMs
+   * @returns {number}
    */
   posAt(perfNowMs) {
     const off = this.offsetMs()

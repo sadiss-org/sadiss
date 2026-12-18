@@ -58,7 +58,9 @@ describe('registering a controller', () => {
     registerController(socket, performanceId)
     await settle()
 
-    expect(messages.filter((message) => message.message !== 'controllerRejected')).toEqual([])
+    expect(messages).toEqual([
+      { message: 'controllerRejected', code: 'noLogin', reason: 'The connection carried no valid login.' }
+    ])
   })
 
   it("is refused for someone else's private performance", async () => {
@@ -69,7 +71,9 @@ describe('registering a controller', () => {
     registerController(socket, String(performance._id))
     await settle()
 
-    expect(messages).toEqual([])
+    expect(messages).toEqual([
+      { message: 'controllerRejected', code: 'notVisible', reason: 'This account may not see that performance.' }
+    ])
   })
 
   it("is granted for someone else's public performance", async () => {
@@ -111,7 +115,9 @@ describe('registering a controller', () => {
     registerController(socket, performanceId, 99)
     await settle()
 
-    expect(messages).toEqual([{ message: 'controllerRejected', reason: 'Unsupported controller protocol version.' }])
+    expect(messages).toEqual([
+      { message: 'controllerRejected', code: 'unsupportedVersion', reason: 'Unsupported controller protocol version.' }
+    ])
   })
 
   it('answers clock-sync pings from a registered controller', async () => {
@@ -224,6 +230,54 @@ describe('what a controller is sent while a performance plays', () => {
     } finally {
       await agent.post('/api/track/stop').send({ performanceId })
     }
+  })
+})
+
+describe('a role taken on a connection', () => {
+  const clientInfo = (performanceId: string) =>
+    JSON.stringify({ message: 'clientInfo', clientId: 3, ttsLang: { iso: 'en-US', lang: 'English' }, performanceId })
+
+  it('keeps a controller on the performance it was allowed to follow when it then names another as a device', async () => {
+    const track = await createTestTrack('partials')
+    const performanceId = await createTestPerformance()
+    await agent
+      .post('/api/add-tracks-to-performance')
+      .send({ trackIds: [track._id], performanceId })
+      .expect(201)
+    const notMine = await SadissPerformance.create({ name: 'not mine', creator: new Types.ObjectId(), isPublic: false })
+    const server = fastPushingServer()
+    const { socket, messages } = await connect(server, authCookie)
+    registerController(socket, String(performanceId))
+    await settle()
+
+    try {
+      await agent.post('/api/track/start').send({ trackId: track._id, performanceId }).expect(200)
+      socket.send(clientInfo(String(notMine._id)))
+      await settle(PUSH_INTERVAL_MS * 4)
+      const before = messages.length
+      await settle(PUSH_INTERVAL_MS * 4)
+
+      const later = messages.slice(before).filter((message) => message.message === 'controllerInfo')
+      expect(later.length).toBeGreaterThan(0)
+      expect(later.every((message) => message.controllerInfo.playback.trackId === String(track._id))).toBe(true)
+    } finally {
+      await agent.post('/api/track/stop').send({ performanceId })
+    }
+  })
+
+  it('keeps an admin on the performance it was allowed to follow when it then names another as a device', async () => {
+    const performanceId = String(await createTestPerformance())
+    const notMine = await SadissPerformance.create({ name: 'not mine', creator: new Types.ObjectId(), isPublic: false })
+    const server = fastPushingServer()
+    const { socket, messages } = await connect(server, authCookie)
+    socket.send(JSON.stringify({ message: 'isAdmin', performanceId }))
+    await settle()
+
+    socket.send(clientInfo(String(notMine._id)))
+    await settle(PUSH_INTERVAL_MS * 4)
+
+    const last = messages.filter((message) => message.message === 'adminInfo').at(-1)
+    expect(last.adminInfo.clientsConnectedToPerformanceByChoirId).toEqual({})
   })
 })
 

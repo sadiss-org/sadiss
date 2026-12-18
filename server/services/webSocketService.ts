@@ -6,6 +6,7 @@ import {
   ClientInfoMessage,
   ControllerInfoMessage,
   ControllerRegistrationMessage,
+  controllerRejectedMessage,
   CURRENT_PROTOCOL_VERSION,
   isSupportedControllerProtocolVersion,
   readProtocolVersion
@@ -151,6 +152,14 @@ const logHandlingFailure = (client: SadissWebSocket, err: unknown) => {
 }
 
 const registerDevice = (client: SadissWebSocket, clientInfo: ClientInfoMessage) => {
+  // An admin or controller follows only a performance its login was checked
+  // against, and a device registration would move it to another without that
+  // check, so a connection keeps the role it registered with.
+  if (client.isAdmin || client.isController) {
+    logger.warn(`Refused device registration from client ${client.id}: it already registered as admin or controller`)
+    return
+  }
+
   client.choirId = clientInfo.clientId
   client.ttsLang = clientInfo.ttsLang
   client.performanceId = clientInfo.performanceId
@@ -188,13 +197,32 @@ const findPerformance = async (performanceId: string, filter: object, what: stri
 /** Whether the performance a device named exists, for its records to go to that performance's file. */
 const performanceExists = (performanceId: string) => findPerformance(performanceId, {}, 'exists')
 
+/** Why a connection may not follow a performance as an admin or controller. */
+type FollowRefusal = 'noLogin' | 'notVisible' | 'unavailable'
+
+const FOLLOW_REFUSAL_LOG: Record<FollowRefusal, string> = {
+  noLogin: 'the connection carried no valid login',
+  notVisible: 'the performance is not visible to it',
+  unavailable: 'whether the performance is visible to it could not be checked'
+}
+
 /**
- * Whether this account may follow the performance as an admin. No when that
- * could not be found out: an operator without a progress bar is better than a
- * stranger with one.
+ * Why this connection may not follow the performance, or undefined when it may:
+ * it needs a login, and the performance must be in that account's performance
+ * list. Refused when that could not be found out: an operator without a
+ * progress bar is better than a stranger with one. Without a performance, only
+ * the login is checked.
  */
-const mayFollow = async (userId: string, performanceId: string) =>
-  (await findPerformance(performanceId, visibleTo(userId), `is visible to ${userId}`)) === true
+const refusalToFollow = async (client: SadissWebSocket, performanceId?: string): Promise<FollowRefusal | undefined> => {
+  if (!client.userId) return 'noLogin'
+  if (!performanceId) return undefined
+  const visible = await findPerformance(performanceId, visibleTo(client.userId), `is visible to ${client.userId}`)
+  if (visible === undefined) return 'unavailable'
+  return visible ? undefined : 'notVisible'
+}
+
+const logRefusal = (role: string, client: SadissWebSocket, performanceId: string | undefined, reason: string) =>
+  logger.warn(`Refused ${role} registration from client ${client.id} for performance ${performanceId ?? 'none'}: ${reason}`)
 
 const connectionLog = createConnectionLog(performanceLogFiles, performanceExists)
 
@@ -206,15 +234,9 @@ const connectionLog = createConnectionLog(performanceLogFiles, performanceExists
  * if that account may see it in its performance list.
  */
 const registerAdmin = async (wss: SadissWebSocketServer, client: SadissWebSocket, registration: AdminRegistrationMessage) => {
-  if (!client.userId) {
-    logger.warn(`Refused admin registration from client ${client.id}: the connection carried no valid login`)
-    return
-  }
-
-  if (registration.performanceId && !(await mayFollow(client.userId, registration.performanceId))) {
-    logger.warn(
-      `Refused admin registration from client ${client.id}: performance ${registration.performanceId} is not visible to it`
-    )
+  const refusal = await refusalToFollow(client, registration.performanceId)
+  if (refusal) {
+    logRefusal('admin', client, registration.performanceId, FOLLOW_REFUSAL_LOG[refusal])
     return
   }
 
@@ -230,29 +252,24 @@ const registerAdmin = async (wss: SadissWebSocketServer, client: SadissWebSocket
 }
 
 /**
- * An external controller (the Max patch) follows one performance. It needs a
- * login like an admin, may only follow a performance visible to that account,
- * and speaks its own versioned protocol so an old patch is told plainly when the
- * server no longer understands it.
+ * An external controller (the Max patch) follows one performance, under the
+ * same rule as an admin. Unlike an admin it is told why it was refused, because
+ * it runs unattended: it needs to know whether to try again or to stop and ask
+ * for its config to be fixed. It speaks its own versioned protocol so an old
+ * patch is told plainly when the server no longer understands it.
  */
 const registerController = async (client: SadissWebSocket, registration: ControllerRegistrationMessage) => {
-  if (!client.userId) {
-    logger.warn(`Refused controller registration from client ${client.id}: the connection carried no valid login`)
+  const { performanceId, protocolVersion } = registration
+  if (!isSupportedControllerProtocolVersion(protocolVersion)) {
+    client.send(JSON.stringify(controllerRejectedMessage('unsupportedVersion')))
+    logRefusal('controller', client, performanceId, `unsupported controller protocol version ${protocolVersion}`)
     return
   }
 
-  if (!isSupportedControllerProtocolVersion(registration.protocolVersion)) {
-    client.send(JSON.stringify({ message: 'controllerRejected', reason: 'Unsupported controller protocol version.' }))
-    logger.warn(
-      `Refused controller registration from client ${client.id}: unsupported controller protocol version ${registration.protocolVersion}`
-    )
-    return
-  }
-
-  if (!(await mayFollow(client.userId, registration.performanceId))) {
-    logger.warn(
-      `Refused controller registration from client ${client.id}: performance ${registration.performanceId} is not visible to it`
-    )
+  const refusal = await refusalToFollow(client, performanceId)
+  if (refusal) {
+    client.send(JSON.stringify(controllerRejectedMessage(refusal)))
+    logRefusal('controller', client, performanceId, FOLLOW_REFUSAL_LOG[refusal])
     return
   }
 
@@ -262,7 +279,7 @@ const registerController = async (client: SadissWebSocket, registration: Control
 
   logger.info(`Performance ${client.performanceId}: Client ${client.id} is controller`)
 
-  client.send(JSON.stringify(measurementService.buildConfigMessage(1)))
+  client.send(JSON.stringify(measurementService.buildControllerConfigMessage()))
   client.send(JSON.stringify(createControllerInfoMessage(client.performanceId)))
 }
 

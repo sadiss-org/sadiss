@@ -30,8 +30,10 @@ import {
   ControllerPlayback,
   ControllerRegistrationMessage,
   ControllerRejectedMessage,
+  ControllerRejection,
   CURRENT_CONTROLLER_PROTOCOL_VERSION,
   SUPPORTED_CONTROLLER_PROTOCOL_VERSIONS,
+  controllerRejectedMessage,
   isSupportedControllerProtocolVersion
 } from './Controller'
 
@@ -63,7 +65,9 @@ export {
   ControllerPlayback,
   ControllerRegistrationMessage,
   ControllerRejectedMessage,
+  ControllerRejection,
   CURRENT_CONTROLLER_PROTOCOL_VERSION,
   SUPPORTED_CONTROLLER_PROTOCOL_VERSIONS,
+  controllerRejectedMessage,
   isSupportedControllerProtocolVersion
 }

@@ -6,7 +6,7 @@ A Max/MSP controller for the SADISS server, built with Node for Max.
 
 1. In `max/`, run `npm install` once.
 2. Copy `config.example.json` to `config.json` and set:
-   - `serverUrl`: base HTTP URL of the SADISS server
+   - `serverUrl`: base URL of the SADISS API, `https://sadiss.net/server` for the public server
    - `wsUrl`: WebSocket URL of the SADISS server
    - `email` and `password`: an account that created the performance, or may see it for following
    - `performanceId`: the performance to follow
@@ -23,9 +23,13 @@ from this repository, so keep the `max/` folder in the repository layout.
 - `startTrack` and `stopTrack` control playback through the server. Only the
   performance's creator can start or stop it.
 - The patch mirrors the server's playback state, including changes made in the
-  admin interface. The selected and playing track numbers, along with track
-  details, status, errors and track time, are shown in the patch and the Max
+  admin interface. The selected and playing track numbers, the track details
+  and the track time are shown in the patch; status and errors go to the Max
   console.
+- When the server cannot be reached, the script keeps trying. When only a
+  change to `config.json` can help (a wrong password or a performance the
+  account cannot see), it stops and says what to fix; send `script start`
+  after fixing it.
 
 ## Messages
 
