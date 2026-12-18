@@ -13,7 +13,8 @@
     "baseUrl": ".",
     "types": ["vitest/globals", "node", "vue", "vite/client"],
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@shared/*": ["../shared/*"]
     },
     "lib": ["esnext", "dom", "dom.iterable", "scripthost"]
   },

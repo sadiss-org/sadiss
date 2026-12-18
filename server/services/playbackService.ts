@@ -1,5 +1,5 @@
 import { Types } from 'mongoose'
-import { Frame, TrackDocument, TrackPerformanceDocument } from '../types'
+import { ControllerPlayback, Frame, TrackDocument, TrackPerformanceDocument } from '../types'
 import { PlaybackProgress, PlaybackSession } from '../playbackSession'
 import { SadissWebSocketServer } from '../lib/SadissWebsocket'
 import { webSocketAudience } from '../lib/audience'
@@ -28,6 +28,10 @@ export const runningSessionCount = () => Array.from(sessions.values()).filter((s
 /** Where a performance has got to, or that nothing is playing for it. */
 export const progressOf = (performanceId: Types.ObjectId | string): PlaybackProgress =>
   sessions.get(key(performanceId))?.progress() ?? { playing: false }
+
+/** Where a performance has got to at `nowSeconds` on the server clock, for a controller. */
+export const controllerProgressOf = (performanceId: Types.ObjectId | string, nowSeconds: number): ControllerPlayback =>
+  sessions.get(key(performanceId))?.controllerProgress(nowSeconds) ?? { playing: false }
 
 /** Frames for a track, read from disk on a cache miss. */
 export const getFrames = async (track: TrackDocument) => {

@@ -156,3 +156,50 @@ handshake, to the file the connection's records go to. A figure of the wrong
 kind is logged as null, and a `report` that is not an object is ignored: the
 ping is the shared clock and is always answered.
 
+## External controllers (controller protocol version 1)
+
+The Max patch is installed outside the server deploy, so its wire has its own
+version space, separate from the phone protocol above and from the unversioned
+admin half. `CURRENT_CONTROLLER_PROTOCOL_VERSION` and
+`SUPPORTED_CONTROLLER_PROTOCOL_VERSIONS` live in `server/types/Controller.ts`.
+
+A controller logs in through `POST /login` and sends the resulting `jwt` cookie
+on the websocket upgrade, like the admin interface. It registers with:
+
+```json
+{ "message": "isController", "performanceId": "…", "protocolVersion": 1 }
+```
+
+The server checks the login and that the account may see the performance, the
+same rule as an admin, and answers an unsupported version with:
+
+```json
+{ "message": "controllerRejected", "reason": "Unsupported controller protocol version." }
+```
+
+A registered controller is sent the same `measureConfig` as a device, so its
+`measure` pings follow the server's cadence, and a `controllerInfo` on
+registration and once per second after that:
+
+```json
+{ "message": "controllerInfo",
+  "controllerInfo": { "playback": { "playing": true, "trackId": "…", "loop": false,
+                                    "serverTime": 1794334185.2, "trackTimeS": 1.25,
+                                    "trackLengthS": 120 } } }
+```
+
+When nothing is playing, `playback` is `{ "playing": false }`. `serverTime` is
+the server clock in seconds when the snapshot was taken and `trackTimeS` is the
+track position in seconds at that instant; it is negative during the 2 s chunk
+lead. A controller advances it as `trackTimeS + (serverNow - serverTime)`, using
+the clock recovered from its own `measure` round trips. If `loop` is true it
+wraps modulo `trackLengthS`; otherwise it stops at `trackLengthS` until a later
+`controllerInfo` says playback stopped.
+
+Track list and commands use the existing cookie-authenticated REST routes:
+`GET /api/performance/:id/with-tracks`, `POST /api/track/start` and
+`POST /api/track/stop`. The start response keeps its `data` wording and carries
+`started: true` with the same playback snapshot when this call started the
+track, or `started: false` without a snapshot when the performance was already
+playing.
+

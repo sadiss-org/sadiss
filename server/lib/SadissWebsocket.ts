@@ -10,6 +10,8 @@ export class SadissWebSocket extends WebSocket {
   /** The wire protocol this connection speaks, announced in its handshake. */
   protocolVersion = UNVERSIONED_PROTOCOL_VERSION
   isAdmin = false
+  /** An external controller following a performance, such as the Max patch. */
+  isController = false
   /**
    * The account that opened this connection, empty if it carried no valid login.
    * Devices are anonymous, so this is empty for every phone. See lib/adminAuth.ts.

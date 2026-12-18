@@ -1,4 +1,4 @@
-import { Frame, TrackSettings } from './types'
+import { ControllerPlayback, Frame, TrackSettings } from './types'
 import { Types } from 'mongoose'
 import { logger, reasonOf } from './tools'
 import { Recipient } from './lib/audience'
@@ -53,6 +53,8 @@ export class PlaybackSession {
    * the track running out. Set exactly while a run is going on.
    */
   private finish?: (record: { type: 'stop' | 'ended'; trackId: string }) => void
+  /** Server epoch seconds of track time 0 for the current round, including the chunk lead. */
+  private trackZeroServerTime = 0
   readonly performanceKey: string
 
   constructor(
@@ -90,6 +92,19 @@ export class PlaybackSession {
         }
       : { playing: false }
 
+  /** Where this run has got to at `nowSeconds` on the server clock, for an external controller. */
+  controllerProgress = (nowSeconds: number): ControllerPlayback =>
+    this.isRunning()
+      ? {
+          playing: true,
+          trackId: this.trackId,
+          loop: this.loop,
+          serverTime: nowSeconds,
+          trackTimeS: nowSeconds - this.trackZeroServerTime,
+          trackLengthS: this.frames.length * CHUNK_SECONDS
+        }
+      : { playing: false }
+
   /**
    * Begins sending chunks, one per second. `startTime` is the server's own clock
    * in seconds; devices schedule playback against it.
@@ -124,7 +139,7 @@ export class PlaybackSession {
     // immediately, rather than after a silent run-up. This works because chunks
     // are 1s long. Looping advances it by a whole track length, so repeats keep
     // scheduling into the future.
-    let actualStartTime = startTime - this.startAtChunk
+    this.trackZeroServerTime = startTime - this.startAtChunk + LEAD_SECONDS
 
     // nonChoir mode: which device held which partial last chunk, so a partial
     // stays with the same device for as long as that device is connected.
@@ -202,7 +217,7 @@ export class PlaybackSession {
     }
 
     /** The date every chunk of the current round is sent with. */
-    const chunkDate = () => actualStartTime + LEAD_SECONDS
+    const chunkDate = () => this.trackZeroServerTime
 
     const atEnd = () => chunkIndex >= this.frames.length
 
@@ -211,7 +226,7 @@ export class PlaybackSession {
       const length = this.frames.length
       if (!this.loop || !length || !atEnd()) return
       const passed = Math.floor(chunkIndex / length)
-      actualStartTime += passed * length
+      this.trackZeroServerTime += passed * length
       chunkIndex -= passed * length
       rounds += passed
     }

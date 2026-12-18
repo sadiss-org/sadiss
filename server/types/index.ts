@@ -25,6 +25,15 @@ import {
   UNVERSIONED_PROTOCOL_VERSION,
   readProtocolVersion
 } from './Protocol'
+import {
+  ControllerInfoMessage,
+  ControllerPlayback,
+  ControllerRegistrationMessage,
+  ControllerRejectedMessage,
+  CURRENT_CONTROLLER_PROTOCOL_VERSION,
+  SUPPORTED_CONTROLLER_PROTOCOL_VERSIONS,
+  isSupportedControllerProtocolVersion
+} from './Controller'
 
 export {
   TrackDocument,
@@ -49,5 +58,12 @@ export {
   CURRENT_PROTOCOL_VERSION,
   SUPPORTED_PROTOCOL_VERSIONS,
   UNVERSIONED_PROTOCOL_VERSION,
-  readProtocolVersion
+  readProtocolVersion,
+  ControllerInfoMessage,
+  ControllerPlayback,
+  ControllerRegistrationMessage,
+  ControllerRejectedMessage,
+  CURRENT_CONTROLLER_PROTOCOL_VERSION,
+  SUPPORTED_CONTROLLER_PROTOCOL_VERSIONS,
+  isSupportedControllerProtocolVersion
 }

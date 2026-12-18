@@ -142,6 +142,7 @@ together, apart from delay a phone does not report.
 | --- | --- |
 | **Server** | The single clock authority. Answers `measure` pings and stamps track start times in its own `Date.now()`. |
 | **Device** | `ServerClock` derives server time from its own round trips (NTP, lowest-RTT-filtered) and feeds it to the player. |
+| **Max controller** | Uses the same shared `ServerClock` estimator over `measure` and derives track time from the server's `controllerInfo` snapshot. |
 | **Admin** | Triggers start. Needs no clock. |
 
 The underlying method is the classic NTP / Cristian's algorithm — estimating clock
