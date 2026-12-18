@@ -15,10 +15,12 @@ import {
   trackToSelect,
 } from "../utils/playback"
 
+type VisiblePerformanceTrack = Exclude<PerformanceTrack, { hidden: true }>
+
 const props = defineProps<{
   performanceId: string
-  selectedTrack: PerformanceTrack
-  nextTrack?: PerformanceTrack
+  selectedTrack: VisiblePerformanceTrack
+  nextTrack?: VisiblePerformanceTrack
   trackLoaded: boolean
   selectedTrackLengthInChunks: number
 }>()

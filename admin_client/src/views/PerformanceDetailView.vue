@@ -31,6 +31,11 @@ import { isOwnedByMe } from "../utils/ownership"
 
 const { t } = useI18n()
 
+type VisibleTrack = Exclude<PerformanceTrack, { hidden: true }>
+
+const isVisibleTrack = (track: PerformanceTrack): track is VisibleTrack =>
+  !("hidden" in track)
+
 const props = defineProps<{ performanceId: string }>()
 
 const { info, live } = useAdminInfo(props.performanceId)
@@ -50,9 +55,16 @@ const selectedTrackIndex = ref(-1)
 const selectedTrackLengthInChunks = ref(-1)
 const setStartTimeModalDisplayed = ref(false)
 
+const selectedTrack = computed(() => {
+  const track = tracks.value?.[selectedTrackIndex.value]
+  return track && isVisibleTrack(track) ? track : undefined
+})
+
 const nextTrack = computed(() => {
   if (selectedTrackIndex.value === -1 || !tracks.value) return
-  return tracks.value[selectedTrackIndex.value + 1]
+  return tracks.value
+    .slice(selectedTrackIndex.value + 1)
+    .find(isVisibleTrack)
 })
 
 const onSortOrderUpdate = async () => {
@@ -78,7 +90,13 @@ const onSortOrderUpdate = async () => {
 // without a selected track neither the player controls nor the start time
 // editor show.
 const handleTrackSelect = async (index: number) => {
-  if (!isMine.value || selectedTrackIndex.value === index || !tracks.value)
+  const track = tracks.value?.[index]
+  if (
+    !isMine.value ||
+    !track ||
+    !isVisibleTrack(track) ||
+    selectedTrackIndex.value === index
+  )
     return
 
   selectedTrackLengthInChunks.value = -1
@@ -86,7 +104,7 @@ const handleTrackSelect = async (index: number) => {
   try {
     selectedTrackIndex.value = index
     selectedTrackLengthInChunks.value = await loadTrackForPlayback(
-      tracks.value[index]._id,
+      track._id,
       props.performanceId
     )
   } catch (error) {
@@ -100,11 +118,15 @@ const handleTrackSelect = async (index: number) => {
 
 /** Moves the selection to the track the server is playing. */
 const followTrack = (trackId: string) => {
-  const index = tracks.value?.findIndex(track => track._id === trackId) ?? -1
-  if (index === -1 || !tracks.value) return
+  if (!tracks.value) return
+  const index = tracks.value.findIndex(
+    track => isVisibleTrack(track) && track._id === trackId
+  )
+  const track = tracks.value[index]
+  if (index === -1 || !track || !isVisibleTrack(track)) return
 
   selectedTrackIndex.value = index
-  selectedTrackLengthInChunks.value = tracks.value[index].trackLengthInChunks
+  selectedTrackLengthInChunks.value = track.trackLengthInChunks
 }
 
 const showModalSetStartTime = () => {
@@ -114,7 +136,7 @@ const showModalSetStartTime = () => {
 // The track list is only fetched on mount, so the saved value has to be applied
 // to the loaded track as well, or the list keeps showing the old start time.
 const handleStartTimeSet = (startTimeInChunks: number) => {
-  const track = tracks.value?.[selectedTrackIndex.value]
+  const track = selectedTrack.value
   if (track) {
     track.startTime = startTimeInChunks
   }
@@ -153,10 +175,12 @@ const maxVoiceCount = computed(() => {
   if (!tracks.value) return 0
 
   return Math.max(
-    ...tracks.value.flatMap(track => [
-      track.partialsCount ?? 0,
-      track.ttsFiles?.length ?? 0,
-    ])
+    0,
+    ...tracks.value.flatMap(track =>
+      isVisibleTrack(track)
+        ? [track.partialsCount ?? 0, track.ttsFiles?.length ?? 0]
+        : []
+    )
   )
 })
 
@@ -165,6 +189,9 @@ const playingTrackId = computed(() => {
   const playback = info.value?.playback
   return playback?.playing ? playback.trackId : undefined
 })
+
+const isPlayingTrack = (track: PerformanceTrack) =>
+  isVisibleTrack(track) && track._id === playingTrackId.value
 
 const clientsConnectedToPerformanceByChoirId = computed(() =>
   voiceCounts(
@@ -219,13 +246,11 @@ onMounted(async () => {
         :to="`/performance/${performanceId}/create-qr-codes`">
         <IconQrCode class="w-[27px] h-[27px]" />
       </RouterLink>
-      <p
-        v-if="selectedTrackIndex > -1 && tracks && tracks[selectedTrackIndex]"
-        class="text-center mb-4">
-        {{ selectedTrackIndex + 1 }} {{ tracks[selectedTrackIndex].name }}
+      <p v-if="selectedTrack" class="text-center mb-4">
+        {{ selectedTrackIndex + 1 }} {{ selectedTrack.name }}
         <PlayerControls
           :performance-id="performanceId"
-          :selected-track="tracks[selectedTrackIndex]"
+          :selected-track="selectedTrack"
           :next-track="nextTrack"
           :track-loaded="selectedTrackLengthInChunks > -1"
           :selected-track-length-in-chunks="selectedTrackLengthInChunks"
@@ -260,10 +285,11 @@ onMounted(async () => {
           <div class="space-y-2">
             <div class="space-x-2 text-md">
               <span>{{ index + 1 }}</span>
-              <span>{{ track.name }}</span>
+              <span v-if="isVisibleTrack(track)">{{ track.name }}</span>
+              <span v-else class="text-silver">{{ $t("private_track") }}</span>
             </div>
 
-            <div class="flex gap-3">
+            <div v-if="isVisibleTrack(track)" class="flex gap-3">
               <!-- Start time -->
               <button
                 v-if="isMine"
@@ -311,9 +337,9 @@ onMounted(async () => {
           <div v-if="isMine" class="flex justify-end flex-1">
             <button
               class="button-secondary disabled:opacity-40 disabled:cursor-not-allowed"
-              :disabled="track._id === playingTrackId"
+              :disabled="isPlayingTrack(track)"
               :title="
-                track._id === playingTrackId
+                isPlayingTrack(track)
                   ? t('stop_playback_before_removing')
                   : undefined
               "
@@ -336,11 +362,11 @@ onMounted(async () => {
       :text="$t('add_tracks_to_performance')" />
 
     <ModalSetStartTime
-      v-if="tracks && selectedTrackIndex > -1"
+      v-if="tracks && selectedTrack"
       v-model="setStartTimeModalDisplayed"
       @confirm="handleStartTimeSet"
-      :trackperformance-id="tracks[selectedTrackIndex].trackPerformanceId"
-      :title="`Set start time for track ${tracks[selectedTrackIndex].name}`" />
+      :trackperformance-id="selectedTrack.trackPerformanceId"
+      :title="`Set start time for track ${selectedTrack.name}`" />
   </div>
 </template>
 
