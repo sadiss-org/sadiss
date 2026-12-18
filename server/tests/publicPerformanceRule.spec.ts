@@ -72,7 +72,7 @@ describe('a public performance holds only public tracks', () => {
   })
 
   describe('making a performance public', () => {
-    it('is refused while it holds private tracks, naming the tracks and their owners', async () => {
+    it('is refused while it holds private tracks, without naming the tracks or their owners', async () => {
       const performance = await createPerformance('Open Air', false)
       await link((await createTrack('Choir A', false))._id, performance._id)
       await link((await createTrack('Drone B', true))._id, performance._id)
@@ -80,8 +80,11 @@ describe('a public performance holds only public tracks', () => {
       performance.isPublic = true
       const error = await refusal(performance.save())
 
-      expect(error.errors.isPublic.message).toContain(`Choir A (owner ${mockUser.username})`)
+      expect(error.errors.isPublic.message).toContain('this performance holds private tracks')
+      expect(error.errors.isPublic.message).toContain('remove them from it or make them public')
+      expect(error.errors.isPublic.message).not.toContain('Choir A')
       expect(error.errors.isPublic.message).not.toContain('Drone B')
+      expect(error.errors.isPublic.message).not.toContain(mockUser.username)
       expect((await SadissPerformance.findById(performance._id).lean())!.isPublic).toBe(false)
     })
 

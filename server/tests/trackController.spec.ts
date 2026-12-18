@@ -40,6 +40,23 @@ describe('trackController test', () => {
       const res = await agent.get('/api/tracks').expect(200)
       expect(res.body.tracks).toEqual([])
     })
+
+    it("hides another account's private track while showing its public track and the caller's own private track", async () => {
+      await someoneElsesTrack(true)
+      await someoneElsesTrack(false)
+      await Track.create({
+        name: 'mine private',
+        mode: 'choir',
+        waveform: 'sine',
+        creator: mockUser.id,
+        isPublic: false
+      })
+
+      const res = await agent.get('/api/tracks').expect(200)
+
+      const names = res.body.tracks.map((track: { name: string }) => track.name).sort()
+      expect(names).toEqual(['mine private', 'not mine'])
+    })
   })
 
   describe('GET /api/track/:id', () => {

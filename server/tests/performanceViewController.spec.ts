@@ -1,4 +1,4 @@
-import { SadissPerformance } from '../models'
+import { SadissPerformance, Track, TrackPerformance } from '../models'
 import { generateMockId, createTestPerformance, createTestTrackPerformance } from './testUtils'
 import { agent } from './setupTests'
 import { describe, it, expect, vi } from 'vitest'
@@ -82,6 +82,50 @@ describe('getPerformanceWithTracks', () => {
     // Check if the track is no longer in response
     const res2 = await agent.get(`/api/performance/${performanceId}/with-tracks`).expect(200)
     expect(res2.body.performance.tracks.length).toBe(1)
+  })
+
+  describe('linked tracks the account cannot see', () => {
+    it("shows another account's public track and hides it once its owner makes it private", async () => {
+      const performanceId = await createTestPerformance(false)
+      const track = await Track.create({
+        name: 'theirs',
+        mode: 'choir',
+        waveform: 'sine',
+        creator: generateMockId(),
+        isPublic: true
+      })
+      const link = await TrackPerformance.create({
+        track: track._id,
+        performance: performanceId,
+        sortOrder: 1,
+        startTime: 7
+      })
+
+      const before = await agent.get(`/api/performance/${performanceId}/with-tracks`).expect(200)
+      expect(before.body.performance.tracks).toEqual([
+        expect.objectContaining({
+          _id: track._id.toString(),
+          name: 'theirs',
+          trackPerformanceId: link._id.toString(),
+          sortOrder: 1,
+          startTime: 7
+        })
+      ])
+
+      const storedTrack = await Track.findById(track._id)
+      storedTrack!.isPublic = false
+      await storedTrack!.save()
+
+      const after = await agent.get(`/api/performance/${performanceId}/with-tracks`).expect(200)
+      expect(after.body.performance.tracks).toEqual([
+        {
+          hidden: true,
+          trackPerformanceId: link._id.toString(),
+          sortOrder: 1,
+          startTime: 7
+        }
+      ])
+    })
   })
 
   it('should return error response if fetching performance fails', async () => {

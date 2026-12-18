@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from 'express'
 import { TrackPerformance } from '../models/trackPerformance'
 import { User } from '../models/user'
 import { notDeleted } from '../models/softDelete'
-import { performanceToSee } from '../services/access'
+import { performanceToSee, visibleTo } from '../services/access'
 
 export const getPerformanceWithTracks = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -14,10 +14,12 @@ export const getPerformanceWithTracks = async (req: Request, res: Response, next
       { performance: performance._id, ...notDeleted },
       'track _id sortOrder startTime'
     )
-      .populate(
-        'track',
-        'name notes mode waveform ttsRate creator isPublic partialFile ttsFiles chunkFileName partialsCount trackLengthInChunks'
-      )
+      .populate({
+        path: 'track',
+        match: visibleTo(req.user!._id),
+        select:
+          'name notes mode waveform ttsRate creator isPublic partialFile ttsFiles chunkFileName partialsCount trackLengthInChunks'
+      })
       .lean()
 
     trackPerformances.sort((a, b) => {
@@ -42,6 +44,12 @@ export const getPerformanceWithTracks = async (req: Request, res: Response, next
       const trackPerformanceId = trackPerformance._id
       const sortOrder = trackPerformance.sortOrder
       const startTime = trackPerformance.startTime || 0
+
+      // A link whose track the account cannot see stays in place as a
+      // placeholder, without its track's fields.
+      if (!track) {
+        return { hidden: true, trackPerformanceId, sortOrder, startTime }
+      }
 
       return { ...track, trackPerformanceId, sortOrder, startTime }
     })

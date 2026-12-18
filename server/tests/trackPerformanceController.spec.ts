@@ -282,13 +282,53 @@ describe('trackPerformanceController test', () => {
       expect(trackPerformance!.startTime).toBe(0)
 
       const startTime = 10
-      await agent
+      const res = await agent
         .post('/api/track-performance/set-start-time')
         .send({ trackPerformanceId: trackPerformanceId, startTime })
         .expect(200)
 
+      expect(res.body.trackPerformance.startTime).toBe(startTime)
+
       const updatedTrackPerformance = await TrackPerformance.findById(trackPerformanceId)
       expect(updatedTrackPerformance!.startTime).toBe(startTime)
+    })
+
+    it('should return only the link without a populated track', async () => {
+      const { tracks, trackPerformances } = await createTestTrackPerformance()
+      const { _id: trackPerformanceId } = trackPerformances[0]
+
+      const res = await agent
+        .post('/api/track-performance/set-start-time')
+        .send({ trackPerformanceId, startTime: 10 })
+        .expect(200)
+
+      expect(res.body.trackPerformance.startTime).toBe(10)
+      expect(res.body.trackPerformance.track).toBe(tracks[0]._id.toString())
+    })
+
+    it('should answer 404 for a track the caller cannot see and not change the start time', async () => {
+      const performanceId = await createTestPerformance(false)
+      const track = await Track.create({
+        name: 'not mine',
+        isPublic: false,
+        creator: generateMockId(),
+        mode: 'choir',
+        waveform: 'sine'
+      })
+      const trackPerformance = await TrackPerformance.create({
+        track: track._id,
+        performance: performanceId,
+        sortOrder: 1,
+        startTime: 0
+      })
+
+      const res = await agent
+        .post('/api/track-performance/set-start-time')
+        .send({ trackPerformanceId: trackPerformance._id, startTime: 10 })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ message: 'Track not found.' })
+      expect((await TrackPerformance.findById(trackPerformance._id))!.startTime).toBe(0)
     })
 
     it('should return 400 if the provided startTime is less than 0', async () => {

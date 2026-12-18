@@ -101,7 +101,9 @@ export const updateStartTime = async (req: Request, res: Response, next: NextFun
       throw new InvalidInputError('Please provide a valid startTime')
     }
 
-    res.status(200).send({ message: 'Start time updated', trackPerformance: await setStartTime(trackPerformance, startTime) })
+    res
+      .status(200)
+      .send({ message: 'Start time updated', trackPerformance: await setStartTime(trackPerformance, startTime, req.user!._id) })
   } catch (error) {
     next(error)
   }
