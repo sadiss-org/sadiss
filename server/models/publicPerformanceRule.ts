@@ -57,8 +57,8 @@ const privateTracksIn = async (performance: SadissPerformanceDocument) => {
       isPublic: { $ne: true },
       ...notDeleted
     },
-    'name creator'
-  ).populate<{ creator: Owner }>('creator', 'username')
+    '_id'
+  )
 }
 
 /**
@@ -90,11 +90,11 @@ export async function performanceMayTurnPublic(this: SadissPerformanceDocument, 
   if (isPublic !== true || this.isNew || !this.isModified('isPublic')) {
     return true
   }
-  const tracks = await privateTracksIn(this)
-  if (tracks.length) {
+  const privateTracks = await privateTracksIn(this)
+  if (privateTracks.length) {
     throw new InvalidInputError(
-      `${rule}, and this performance holds these private tracks: ${namesWithOwners(tracks)}. ` +
-        'To make the performance public, first remove those tracks from it, or have their owners make them public.'
+      `${rule}, and this performance holds private tracks. ` +
+        'To make the performance public, first remove them from it or make them public.'
     )
   }
   return true

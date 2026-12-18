@@ -141,8 +141,12 @@ const refreshPerformance = async () => {
     throw err
   }
   performanceName = data.performance.name
-  tracks = data.performance.tracks || []
-  if (selectedIndex >= tracks.length) selectedIndex = -1
+  const previousSelectedId =
+    selectedIndex >= 0 && tracks[selectedIndex] ? tracks[selectedIndex]._id : undefined
+  tracks = (data.performance.tracks || []).filter((track) => !track.hidden)
+  selectedIndex = previousSelectedId
+    ? tracks.findIndex((track) => track._id === previousSelectedId)
+    : -1
   emitTracks()
 }
 

@@ -365,6 +365,99 @@ describe("PerformanceDetailView: removing the track the server is playing", () =
   })
 })
 
+describe("PerformanceDetailView: a linked track that became private", () => {
+  const privateLink = {
+    hidden: true as const,
+    _id: "track-private",
+    trackPerformanceId: "tp-private",
+  }
+  const thirdTrack = {
+    ...buildTrack(),
+    _id: "track-3",
+    name: "Third Track",
+    trackPerformanceId: "tp-3",
+    sortOrder: 3,
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useUserStore().loggedInUserId = "user-1"
+    vi.mocked(getPerformanceWithTracks).mockResolvedValue({
+      _id: "performance-1",
+      name: "Test Performance",
+      creator: { _id: "user-1", username: "tester" },
+      tracks: [buildTrack(), privateLink, thirdTrack],
+    })
+    vi.mocked(loadTrackForPlayback).mockResolvedValue(120)
+    vi.mocked(deleteTrackFromPerformance).mockResolvedValue()
+    vi.stubGlobal("confirm", () => true)
+  })
+
+  it("renders the placeholder label and a remove button without track details", async () => {
+    const wrapper = await mountView()
+    const rows = wrapper.findAll(".list-entry")
+
+    expect(rows).toHaveLength(3)
+    expect(rows[1].text()).toContain(i18n.global.t("private_track"))
+    expect(rows[1].text()).not.toContain("00.42")
+    expect(rows[1].findAll("button.icon-and-label")).toHaveLength(0)
+    expect(rows[1].findAll(".button-secondary")).toHaveLength(1)
+
+    await rows[1].find(".button-secondary").trigger("click")
+    await flushPromises()
+
+    expect(vi.mocked(deleteTrackFromPerformance)).toHaveBeenCalledWith("tp-private")
+    expect(wrapper.findAll(".list-entry")).toHaveLength(2)
+  })
+
+  it("cannot be removed while the server is playing it", async () => {
+    const wrapper = await mountView()
+    const adminInfo = {
+      activePerformancesCount: 1,
+      connectedClientsCount: 0,
+      serverProtocolVersion: 1,
+      playback: {
+        playing: true,
+        trackId: privateLink._id,
+        chunkIndex: 3,
+        totalChunks: 120,
+        loop: true,
+      },
+    }
+    for (const socket of FakeWebSocket.opened.filter(open => !open.closed)) {
+      socket.receive(JSON.stringify({ message: "adminInfo", adminInfo }))
+    }
+    await flushPromises()
+
+    const removeButton = wrapper.findAll(".list-entry .button-secondary")[1]
+    expect(removeButton.attributes("disabled")).toBeDefined()
+    expect(removeButton.attributes("title")).toBe(
+      i18n.global.t("stop_playback_before_removing")
+    )
+  })
+
+  it("cannot be selected", async () => {
+    const wrapper = await mountView()
+    await wrapper.findAll(".list-entry")[1].trigger("click")
+    await flushPromises()
+
+    expect(vi.mocked(loadTrackForPlayback)).not.toHaveBeenCalled()
+    expect(wrapper.findAllComponents(PlayerControls)).toHaveLength(0)
+    expect(wrapper.findAll(".list-entry")[1].classes()).not.toContain("bg-secondary")
+  })
+
+  it("is skipped as the next track", async () => {
+    const wrapper = await mountView()
+    await wrapper.findAll(".list-entry")[0].trigger("click")
+    await flushPromises()
+
+    const player = wrapper.findComponent(PlayerControls)
+    expect(player.exists()).toBe(true)
+    expect(player.props("nextTrack")).toMatchObject({ _id: "track-3", name: "Third Track" })
+  })
+})
+
 describe("PerformanceDetailView: start time editor after a failed load", () => {
   beforeEach(() => {
     vi.clearAllMocks()

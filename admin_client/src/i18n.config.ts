@@ -54,6 +54,7 @@ const i18n = createI18n({
       partials_source_midi: "One MIDI file per voice",
       performances: "Performances",
       performances_running: "Performances running",
+      private_track: "Private track",
       public_track: "Public Track",
       public_track_description:
         "Publish track to be visible and usable by anyone",

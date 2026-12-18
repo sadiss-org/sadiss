@@ -8,6 +8,9 @@ import TrackPerformanceIdAndSortOrder from "./TrackPerformanceIdAndSortOrder"
 import QrCodeData from "./QrCodeData"
 import StoreTrack from "./StoreTrack"
 
+export { isVisibleTrack } from "./PerformanceTrack"
+export type { VisibleTrack } from "./PerformanceTrack"
+
 export type {
   SadissPerformance,
   PerformanceWithTracks,

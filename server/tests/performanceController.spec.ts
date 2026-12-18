@@ -214,7 +214,7 @@ describe('performanceController test', () => {
         return performanceId
       }
 
-      it('should refuse to make a performance public while it holds private tracks, naming them, and store nothing', async () => {
+      it('should refuse to make a performance public while it holds private tracks, without naming them, and store nothing', async () => {
         const performanceId = await createPrivatePerformanceHolding(['Choir A', 'Drone B', 'Speech C'], ['Choir A', 'Speech C'])
 
         const res = await agent
@@ -222,10 +222,13 @@ describe('performanceController test', () => {
           .send({ name: 'renamed', isPublic: true })
           .expect(400)
 
-        expect(res.body.message).toContain(`Choir A (owner ${mockUser.username})`)
-        expect(res.body.message).toContain('Speech C')
+        expect(res.body.message).toContain('A public performance can hold only public tracks')
+        expect(res.body.message).toContain('this performance holds private tracks')
+        expect(res.body.message).toContain('remove them from it or make them public')
+        expect(res.body.message).not.toContain('Choir A')
+        expect(res.body.message).not.toContain('Speech C')
         expect(res.body.message).not.toContain('Drone B')
-        expect(res.body.message).toContain('remove those tracks from it')
+        expect(res.body.message).not.toContain(mockUser.username)
         const stored = await SadissPerformance.findById(performanceId).lean()
         expect(stored!.isPublic).toBe(false)
         expect(stored!.name).toBe('test performance')
