@@ -5,6 +5,8 @@ import {
   PerformanceTrack,
   PerformanceWithTracks,
   TrackPerformanceIdAndSortOrder,
+  VisibleTrack,
+  isVisibleTrack,
 } from "../types"
 import {
   deleteTrackFromPerformance,
@@ -30,11 +32,6 @@ import { useElementSize } from "@vueuse/core"
 import { isOwnedByMe } from "../utils/ownership"
 
 const { t } = useI18n()
-
-type VisibleTrack = Exclude<PerformanceTrack, { hidden: true }>
-
-const isVisibleTrack = (track: PerformanceTrack): track is VisibleTrack =>
-  !("hidden" in track)
 
 const props = defineProps<{ performanceId: string }>()
 
@@ -119,13 +116,13 @@ const handleTrackSelect = async (index: number) => {
 /** Moves the selection to the track the server is playing. */
 const followTrack = (trackId: string) => {
   if (!tracks.value) return
-  const index = tracks.value.findIndex(
-    track => isVisibleTrack(track) && track._id === trackId
+  const track = tracks.value.find(
+    (candidate): candidate is VisibleTrack =>
+      isVisibleTrack(candidate) && candidate._id === trackId
   )
-  const track = tracks.value[index]
-  if (index === -1 || !track || !isVisibleTrack(track)) return
+  if (!track) return
 
-  selectedTrackIndex.value = index
+  selectedTrackIndex.value = tracks.value.indexOf(track)
   selectedTrackLengthInChunks.value = track.trackLengthInChunks
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from "vue"
-import type { PerformanceTrack } from "../types"
+import type { VisibleTrack } from "../types"
 import { loadTrackForPlayback, startTrack, stopTrack } from "../api"
 import { formatTime } from "../utils/formatTime"
 import PlayIcon from "../assets/play.svg"
@@ -15,12 +15,10 @@ import {
   trackToSelect,
 } from "../utils/playback"
 
-type VisiblePerformanceTrack = Exclude<PerformanceTrack, { hidden: true }>
-
 const props = defineProps<{
   performanceId: string
-  selectedTrack: VisiblePerformanceTrack
-  nextTrack?: VisiblePerformanceTrack
+  selectedTrack: VisibleTrack
+  nextTrack?: VisibleTrack
   trackLoaded: boolean
   selectedTrackLengthInChunks: number
 }>()

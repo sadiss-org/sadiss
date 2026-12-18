@@ -9,6 +9,8 @@ export async function setStartTime(
   startTime: number,
   userId: Types.ObjectId | string
 ) {
+  // Visibility is checked when the request arrives, like every access rule; a
+  // track turned private after this read does not undo the save below.
   const track = await trackToSee(trackPerformance.track, userId, 'trackLengthInChunks')
 
   if (startTime < 0) {
