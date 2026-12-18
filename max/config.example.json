@@ -1,0 +1,7 @@
+{
+  "serverUrl": "https://sadiss.net/server",
+  "wsUrl": "wss://sadiss.net/ws/",
+  "email": "you@example.com",
+  "password": "your-password",
+  "performanceId": "000000000000000000000000"
+}

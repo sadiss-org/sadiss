@@ -14,7 +14,14 @@
  * languages announces exactly that.
  */
 
-import { ClientInfoMessage, DeviceIdentity, MeasureMessage, PhoneReport, PhraseReport } from '../types'
+import {
+  ClientInfoMessage,
+  ControllerRegistrationMessage,
+  DeviceIdentity,
+  MeasureMessage,
+  PhoneReport,
+  PhraseReport
+} from '../types'
 import { logger } from '../tools'
 
 /** Client → server: an operator's interface asking to follow a performance. */
@@ -24,7 +31,7 @@ export interface AdminRegistrationMessage {
 }
 
 /** Everything the server accepts over the websocket. */
-export type InboundMessage = ClientInfoMessage | MeasureMessage | AdminRegistrationMessage
+export type InboundMessage = ClientInfoMessage | MeasureMessage | AdminRegistrationMessage | ControllerRegistrationMessage
 
 type Frame = Record<string, unknown>
 
@@ -159,8 +166,11 @@ const readMeasure = (frame: Frame): MeasureMessage | undefined => {
 }
 
 const readAdminRegistration = (frame: Frame): AdminRegistrationMessage | undefined =>
-  isOptional(frame.performanceId, isString)
-    ? { message: 'isAdmin', performanceId: frame.performanceId }
+  isOptional(frame.performanceId, isString) ? { message: 'isAdmin', performanceId: frame.performanceId } : undefined
+
+const readControllerRegistration = (frame: Frame): ControllerRegistrationMessage | undefined =>
+  isString(frame.performanceId) && isNumber(frame.protocolVersion)
+    ? { message: 'isController', performanceId: frame.performanceId, protocolVersion: frame.protocolVersion }
     : undefined
 
 // A Map, so a type sent by a client finds only these readers, never a property
@@ -168,7 +178,8 @@ const readAdminRegistration = (frame: Frame): AdminRegistrationMessage | undefin
 const readers = new Map<string, (frame: Frame) => InboundMessage | undefined>([
   ['clientInfo', readClientInfo],
   ['measure', readMeasure],
-  ['isAdmin', readAdminRegistration]
+  ['isAdmin', readAdminRegistration],
+  ['isController', readControllerRegistration]
 ])
 
 /**

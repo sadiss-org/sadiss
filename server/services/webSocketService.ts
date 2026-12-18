@@ -1,15 +1,23 @@
 import WebSocket from 'ws'
-import { progressOf, runningSessionCount } from './playbackService'
+import { controllerProgressOf, progressOf, runningSessionCount } from './playbackService'
 import { PlaybackProgress } from '../playbackSession'
 import { logger, reasonOf } from '../tools'
-import { ClientInfoMessage, CURRENT_PROTOCOL_VERSION, readProtocolVersion } from '../types'
+import {
+  ClientInfoMessage,
+  ControllerInfoMessage,
+  ControllerRegistrationMessage,
+  controllerRejectedMessage,
+  CURRENT_PROTOCOL_VERSION,
+  isSupportedControllerProtocolVersion,
+  readProtocolVersion
+} from '../types'
 import { measurementService } from './measurement'
 import { PROTOCOL_VERSION_WITH_REPORTS } from './measurementService'
 import { performanceLogFiles } from './performanceLogFiles'
 import { createConnectionLog } from './connectionLog'
 import { startHealthSampler } from '../lib/serverHealth'
 import { v4 as uuidv4 } from 'uuid'
-import { SadissWebSocketServer, SadissWebSocket } from '../lib/SadissWebsocket'
+import { ConnectionRole, SadissWebSocketServer, SadissWebSocket } from '../lib/SadissWebsocket'
 import { AdminRegistrationMessage, readInboundMessage } from '../lib/inboundMessage'
 import { authenticatedUserId } from '../lib/adminAuth'
 import { objectIdFrom } from '../lib/objectId'
@@ -31,6 +39,9 @@ import {
  * state, and a lost one costs a second.
  */
 const ADMIN_INFO_INTERVAL_MS = 1000
+
+/** How each role is named in the server's console. */
+const ROLE_NAMES: Record<ConnectionRole, string> = { device: 'Client', admin: 'Admin', controller: 'Controller' }
 
 /** How often the server's health is sampled into the server-wide log. */
 const HEALTH_EVERY_MS = 5000
@@ -130,6 +141,9 @@ const handleMessage = (wss: SadissWebSocketServer, client: SadissWebSocket) => (
       case 'isAdmin':
         registerAdmin(wss, client, parsed).catch((err: unknown) => logHandlingFailure(client, err))
         break
+      case 'isController':
+        registerController(client, parsed).catch((err: unknown) => logHandlingFailure(client, err))
+        break
     }
   } catch (err) {
     logHandlingFailure(client, err)
@@ -141,6 +155,14 @@ const logHandlingFailure = (client: SadissWebSocket, err: unknown) => {
 }
 
 const registerDevice = (client: SadissWebSocket, clientInfo: ClientInfoMessage) => {
+  // An admin or controller follows only a performance its login was checked
+  // against, and a device registration would move it to another without that
+  // check, so a connection keeps the role it registered with.
+  if (client.role !== 'device') {
+    logger.warn(`Refused device registration from client ${client.id}: it already registered as ${client.role}`)
+    return
+  }
+
   client.choirId = clientInfo.clientId
   client.ttsLang = clientInfo.ttsLang
   client.performanceId = clientInfo.performanceId
@@ -178,13 +200,32 @@ const findPerformance = async (performanceId: string, filter: object, what: stri
 /** Whether the performance a device named exists, for its records to go to that performance's file. */
 const performanceExists = (performanceId: string) => findPerformance(performanceId, {}, 'exists')
 
+/** Why a connection may not follow a performance as an admin or controller. */
+type FollowRefusal = 'noLogin' | 'notVisible' | 'unavailable'
+
+const FOLLOW_REFUSAL_LOG: Record<FollowRefusal, string> = {
+  noLogin: 'the connection carried no valid login',
+  notVisible: 'the performance is not visible to it',
+  unavailable: 'whether the performance is visible to it could not be checked'
+}
+
 /**
- * Whether this account may follow the performance as an admin. No when that
- * could not be found out: an operator without a progress bar is better than a
- * stranger with one.
+ * Why this connection may not follow the performance, or undefined when it may:
+ * it needs a login, and the performance must be in that account's performance
+ * list. Refused when that could not be found out: an operator without a
+ * progress bar is better than a stranger with one. Without a performance, only
+ * the login is checked.
  */
-const mayFollow = async (userId: string, performanceId: string) =>
-  (await findPerformance(performanceId, visibleTo(userId), `is visible to ${userId}`)) === true
+const refusalToFollow = async (client: SadissWebSocket, performanceId?: string): Promise<FollowRefusal | undefined> => {
+  if (!client.userId) return 'noLogin'
+  if (!performanceId) return undefined
+  const visible = await findPerformance(performanceId, visibleTo(client.userId), `is visible to ${client.userId}`)
+  if (visible === undefined) return 'unavailable'
+  return visible ? undefined : 'notVisible'
+}
+
+const logRefusal = (role: string, client: SadissWebSocket, performanceId: string | undefined, reason: string) =>
+  logger.warn(`Refused ${role} registration from client ${client.id} for performance ${performanceId ?? 'none'}: ${reason}`)
 
 const connectionLog = createConnectionLog(performanceLogFiles, performanceExists)
 
@@ -195,22 +236,14 @@ const connectionLog = createConnectionLog(performanceLogFiles, performanceExists
  * login is not made an admin, and one that names a performance follows it only
  * if that account may see it in its performance list.
  */
-const registerAdmin = async (
-  wss: SadissWebSocketServer,
-  client: SadissWebSocket,
-  registration: AdminRegistrationMessage
-) => {
-  if (!client.userId) {
-    logger.warn(`Refused admin registration from client ${client.id}: the connection carried no valid login`)
+const registerAdmin = async (wss: SadissWebSocketServer, client: SadissWebSocket, registration: AdminRegistrationMessage) => {
+  const refusal = await refusalToFollow(client, registration.performanceId)
+  if (refusal) {
+    logRefusal('admin', client, registration.performanceId, FOLLOW_REFUSAL_LOG[refusal])
     return
   }
 
-  if (registration.performanceId && !(await mayFollow(client.userId, registration.performanceId))) {
-    logger.warn(`Refused admin registration from client ${client.id}: performance ${registration.performanceId} is not visible to it`)
-    return
-  }
-
-  client.isAdmin = true
+  client.role = 'admin'
   connectionLog.identified(client)
 
   if (registration.performanceId) {
@@ -219,6 +252,38 @@ const registerAdmin = async (
   }
 
   client.send(JSON.stringify(createAdminInfoMessage(wss, registration.performanceId)))
+}
+
+/**
+ * An external controller (the Max patch) follows one performance, under the
+ * same rule as an admin. Unlike an admin it is told why it was refused, because
+ * it runs unattended: it needs to know whether to try again or to stop and ask
+ * for its config to be fixed. It speaks its own versioned protocol so an old
+ * patch is told plainly when the server no longer understands it.
+ */
+const registerController = async (client: SadissWebSocket, registration: ControllerRegistrationMessage) => {
+  const { performanceId, protocolVersion } = registration
+  if (!isSupportedControllerProtocolVersion(protocolVersion)) {
+    client.send(JSON.stringify(controllerRejectedMessage('unsupportedVersion')))
+    logRefusal('controller', client, performanceId, `unsupported controller protocol version ${protocolVersion}`)
+    return
+  }
+
+  const refusal = await refusalToFollow(client, performanceId)
+  if (refusal) {
+    client.send(JSON.stringify(controllerRejectedMessage(refusal)))
+    logRefusal('controller', client, performanceId, FOLLOW_REFUSAL_LOG[refusal])
+    return
+  }
+
+  client.role = 'controller'
+  client.performanceId = registration.performanceId
+  connectionLog.identified(client)
+
+  logger.info(`Performance ${client.performanceId}: Client ${client.id} is controller`)
+
+  client.send(JSON.stringify(measurementService.buildControllerConfigMessage()))
+  client.send(JSON.stringify(createControllerInfoMessage(client.performanceId)))
 }
 
 const handleClose = (client: SadissWebSocket) => (event: WebSocket.CloseEvent) => {
@@ -249,18 +314,20 @@ const watchConnections = (wss: SadissWebSocketServer, options?: HeartbeatOptions
       // The socket is already terminated, but ws reports the close only on a
       // later tick, so the reason set here is the one the close handler reads.
       client.closeReason = 'heartbeat'
-      logger.info(`${client.isAdmin ? 'Admin' : 'Client'} went quiet and was given up on! id: ${client.id}`)
+      logger.info(`${ROLE_NAMES[client.role]} went quiet and was given up on! id: ${client.id}`)
     },
     (client) => limitsFor(client, options?.quiet ?? LIMITS_FOR_A_QUIET_PEER),
     options?.tickMs ?? DEFAULT_TICK_MS
   )
 
-/** Keeps every admin's view of the room up to date. */
+/** Keeps every admin's view of the room and every controller's playback snapshot up to date. */
 const startAdminInfoUpdates = (wss: SadissWebSocketServer, intervalMs: number) => {
   const updates = setInterval(() => {
     for (const client of wss.clients) {
-      if (client.isAdmin) {
+      if (client.role === 'admin') {
         client.safeSend(JSON.stringify(createAdminInfoMessage(wss, client.performanceId)))
+      } else if (client.role === 'controller') {
+        client.safeSend(JSON.stringify(createControllerInfoMessage(client.performanceId)))
       }
     }
   }, intervalMs)
@@ -311,6 +378,13 @@ const createAdminInfoMessage = (wss: SadissWebSocketServer, adminPerformanceId?:
     adminInfo
   }
 }
+
+const createControllerInfoMessage = (performanceId: string): ControllerInfoMessage => ({
+  message: 'controllerInfo',
+  controllerInfo: {
+    playback: controllerProgressOf(performanceId, Date.now() / 1000)
+  }
+})
 
 /** Groups clients by a key and returns how many fall into each. */
 const countBy = (clients: SadissWebSocket[], key: (client: SadissWebSocket) => number) =>

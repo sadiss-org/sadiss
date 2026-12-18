@@ -11,7 +11,7 @@ import { trackSchema } from '../models/track'
 import { performanceToChange, trackToChange, trackToPlay, trackToSee } from '../services/access'
 import { TRACK_PLAYING, removeWithLinks } from '../services/removal'
 import { LOGIN_COOKIE } from '../services/authService'
-import { createSession, startSession, stopSession } from '../services/playbackService'
+import { controllerProgressOf, createSession, startSession, stopSession } from '../services/playbackService'
 import path from 'path'
 import fs from 'fs'
 import { logger } from '../tools'
@@ -64,9 +64,13 @@ export const startTrack = async (req: Request, res: Response, next: NextFunction
 
     const trackStarted = startSession(session, startTime, req.wss)
     if (trackStarted) {
-      res.json({ data: 'Track started.' })
+      res.json({
+        data: 'Track started.',
+        started: true,
+        playback: controllerProgressOf(performance._id, Date.now() / 1000)
+      })
     } else {
-      res.json({ data: 'Track already running.' })
+      res.json({ data: 'Track already running.', started: false })
     }
   } catch (error) {
     next(error)

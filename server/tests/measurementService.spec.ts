@@ -73,6 +73,12 @@ describe('measurementService', () => {
       expect(service.buildConfigMessage(version)).toEqual({ message: 'measureConfig', config: { intervalMs: 3000 } })
     })
 
+    it('never asks a controller, which reports nothing about a phone', () => {
+      const service = createMeasurementService({ clock: fakeClock([0]), config: defaultConfig, reportsWanted: () => true })
+
+      expect(service.buildControllerConfigMessage()).toEqual({ message: 'measureConfig', config: { intervalMs: 3000 } })
+    })
+
     it('leaves the report out of the config while none is wanted, so the message is what older servers sent', () => {
       const service = createMeasurementService({ clock: fakeClock([0]), config: defaultConfig, reportsWanted: () => false })
 

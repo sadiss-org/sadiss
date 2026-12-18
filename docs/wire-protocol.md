@@ -156,3 +156,63 @@ handshake, to the file the connection's records go to. A figure of the wrong
 kind is logged as null, and a `report` that is not an object is ignored: the
 ping is the shared clock and is always answered.
 
+## External controllers (controller protocol version 1)
+
+The Max patch is installed outside the server deploy, so its wire has its own
+version space, separate from the phone protocol above and from the unversioned
+admin half. `CURRENT_CONTROLLER_PROTOCOL_VERSION` and
+`SUPPORTED_CONTROLLER_PROTOCOL_VERSIONS` live in `server/types/Controller.ts`.
+
+A controller logs in through `POST /login` and sends the resulting `jwt` cookie
+on the websocket upgrade, like the admin interface. It registers with:
+
+```json
+{ "message": "isController", "performanceId": "…", "protocolVersion": 1 }
+```
+
+The server checks the login and that the account may see the performance, the
+same rule as an admin. Unlike an admin, a refused controller is told why:
+
+```json
+{ "message": "controllerRejected", "code": "notVisible", "reason": "This account may not see that performance." }
+```
+
+| `code` | Meaning | Try again? |
+| --- | --- | --- |
+| `unsupportedVersion` | The server does not speak this controller protocol version. | No: update the patch. |
+| `notVisible` | The performance is not in this account's performance list. | No: fix the config. |
+| `noLogin` | The upgrade carried no valid login. | Yes, after logging in again. |
+| `unavailable` | Access could not be checked, such as when the database did not answer. | Yes. |
+
+A connection keeps the role it registered with: a `clientInfo` on an admin or
+controller connection is ignored, because it would move that connection to a
+performance its login was never checked against.
+
+A registered controller is sent the clock-sync `measureConfig`, without ever
+being asked for a phone report, so its `measure` pings follow the server's
+cadence, and a `controllerInfo` on
+registration and once per second after that:
+
+```json
+{ "message": "controllerInfo",
+  "controllerInfo": { "playback": { "playing": true, "trackId": "…", "loop": false,
+                                    "serverTime": 1794334185.2, "trackTimeS": 1.25,
+                                    "trackLengthS": 120 } } }
+```
+
+When nothing is playing, `playback` is `{ "playing": false }`. `serverTime` is
+the server clock in seconds when the snapshot was taken and `trackTimeS` is the
+track position in seconds at that instant. It is negative only during the 2 s
+chunk lead before the first round; a looping track is reported within its
+current round. A controller advances it as `trackTimeS + (serverNow - serverTime)`,
+using the clock recovered from its own `measure` round trips. If `loop` is true
+it wraps a value that is not negative modulo `trackLengthS`; otherwise it stops
+at `trackLengthS` until a later `controllerInfo` says playback stopped.
+
+Track list and commands use the existing cookie-authenticated REST routes:
+`GET /api/performance/:id/with-tracks`, `POST /api/track/start` and
+`POST /api/track/stop`. The start response keeps its `data` wording and carries
+`started: true` with the same playback snapshot when this call started the
+track, or `started: false` without a snapshot when the performance was already
+playing.
+

@@ -13,7 +13,7 @@ import { logger, reasonOf } from '../tools'
  * performance's file shows every connection it has from its register on.
  *
  * A connection that leaves a performance's file, by naming another performance
- * or by becoming an admin, is recorded there as having switched, so every
+ * or by becoming an admin or controller, is recorded there as having switched, so every
  * connection a file shows ends in it.
  */
 
@@ -29,7 +29,7 @@ export interface LogFiles {
 /** What the log reads off a socket. */
 export type Connection = Pick<
   SadissWebSocket,
-  'id' | 'readyState' | 'performanceId' | 'isAdmin' | 'openedAt' | 'choirId' | 'ttsLang' | 'protocolVersion' | 'device'
+  'id' | 'readyState' | 'performanceId' | 'role' | 'openedAt' | 'choirId' | 'ttsLang' | 'protocolVersion' | 'device'
 >
 
 /** A connection record as a caller gives it: the log adds whose connection it is. */
@@ -125,7 +125,7 @@ export const createConnectionLog = (files: LogFiles, performanceExists: Performa
     },
 
     /**
-     * The socket said what it is: a device naming its performance, or an admin.
+     * The socket said what it is: a device naming its performance, an admin or a controller.
      * A device's register record follows once its performance is found to
      * exist, if the socket is still open and names it by then. Never throws.
      */

@@ -4,6 +4,7 @@ import WebSocket from 'ws'
 import { logger } from '../tools'
 import { agent } from './setupTests'
 import { vi } from 'vitest'
+import { ConnectionRole } from '../lib/SadissWebsocket'
 
 /**
  * Returns a MongoDB ObjectId. This is used to mock MongoDB ids in tests.
@@ -81,7 +82,7 @@ export const createTestTrackPerformance = async (tracksToCreateCount = 1) => {
 export const createMockWsClient = (
   performanceId: Types.ObjectId,
   choirId: number,
-  isAdmin = false,
+  role: ConnectionRole = 'device',
   ttsLang = { iso: 'en-US', lang: 'English' }
 ) => {
   const mockClient = {
@@ -89,7 +90,7 @@ export const createMockWsClient = (
     readyState: 1,
     performanceId,
     choirId,
-    isAdmin,
+    role,
     ttsLang,
     send: vi.fn(),
     // Mirrors SadissWebSocket.safeSend, so a test can read everything the server

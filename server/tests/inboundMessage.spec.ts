@@ -124,6 +124,30 @@ describe('reading a frame as one of our messages', () => {
     })
   })
 
+  describe('a controller registration', () => {
+    it('accepts a performance id and protocol version', () => {
+      expect(read({ message: 'isController', performanceId: 'abc', protocolVersion: 1 })).toEqual({
+        message: 'isController',
+        performanceId: 'abc',
+        protocolVersion: 1
+      })
+    })
+
+    it('drops keys it was not expecting', () => {
+      const parsed = read({ message: 'isController', performanceId: 'abc', protocolVersion: 1, extra: 'ignored' })
+      expect(parsed).not.toHaveProperty('extra')
+    })
+
+    it.each([
+      ['a missing performance id', { protocolVersion: 1 }],
+      ['a performance id that is not a string', { performanceId: 42, protocolVersion: 1 }],
+      ['a missing protocol version', { performanceId: 'abc' }],
+      ['a protocol version that is not a number', { performanceId: 'abc', protocolVersion: '1' }]
+    ])('discards one with %s', (_, frame) => {
+      expect(read({ message: 'isController', ...frame })).toBeUndefined()
+    })
+  })
+
   describe('a clock-sync ping', () => {
     it('accepts one carrying the send stamp', () => {
       expect(read({ message: 'measure', t0: 1234 })).toEqual({ message: 'measure', t0: 1234 })
