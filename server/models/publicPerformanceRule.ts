@@ -1,4 +1,4 @@
-import mongoose, { Model } from 'mongoose'
+import mongoose, { Model, Types } from 'mongoose'
 import { InvalidInputError } from '../errors'
 import { SadissPerformanceDocument, TrackDocument, TrackPerformanceDocument, UserDocument } from '../types'
 import { notDeleted } from './softDelete'
@@ -37,28 +37,28 @@ const namesWithOwners = (documents: { name: string; creator: Owner }[]) =>
  */
 const models = () => import('./index')
 
-const publicPerformancesHolding = async (track: TrackDocument) => {
+const publicPerformancesHolding = async (trackId: Types.ObjectId) => {
   const { SadissPerformance, TrackPerformance } = await models()
+  const performanceIds = await TrackPerformance.distinct('performance', { track: trackId, ...notDeleted })
   return SadissPerformance.find(
-    {
-      _id: { $in: await TrackPerformance.distinct('performance', { track: track._id, ...notDeleted }) },
-      isPublic: true,
-      ...notDeleted
-    },
+    { _id: { $in: performanceIds }, isPublic: true, ...notDeleted },
     'name creator'
   ).populate<{ creator: Owner }>('creator', 'username')
 }
 
-const privateTracksIn = async (performance: SadissPerformanceDocument) => {
+const privateTracksIn = async (performanceId: Types.ObjectId) => {
   const { Track, TrackPerformance } = await models()
-  return Track.find(
-    {
-      _id: { $in: await TrackPerformance.distinct('track', { performance: performance._id, ...notDeleted }) },
-      isPublic: { $ne: true },
-      ...notDeleted
-    },
-    'name creator'
-  ).populate<{ creator: Owner }>('creator', 'username')
+  const trackIds = await TrackPerformance.distinct('track', { performance: performanceId, ...notDeleted })
+  return Track.find({ _id: { $in: trackIds }, isPublic: { $ne: true }, ...notDeleted }, 'name creator').populate<{
+    creator: Owner
+  }>('creator', 'username')
+}
+
+/** What the isPublic validators read from the document they run on. */
+interface IsPublicValidatorContext {
+  isNew: boolean
+  isModified(path: string): boolean
+  _id: Types.ObjectId
 }
 
 /**
@@ -67,11 +67,11 @@ const privateTracksIn = async (performance: SadissPerformanceDocument) => {
  * owners, who are the ones able to remove the track or make the performance
  * private. A value other than false is left to the field's own validation.
  */
-export async function trackMayTurnPrivate(this: TrackDocument, isPublic: unknown) {
+export async function trackMayTurnPrivate(this: IsPublicValidatorContext, isPublic: unknown) {
   if (isPublic !== false || this.isNew || !this.isModified('isPublic')) {
     return true
   }
-  const performances = await publicPerformancesHolding(this)
+  const performances = await publicPerformancesHolding(this._id)
   if (performances.length) {
     throw new InvalidInputError(
       `${rule}, and this track is in these public performances: ${namesWithOwners(performances)}. ` +
@@ -86,11 +86,11 @@ export async function trackMayTurnPrivate(this: TrackDocument, isPublic: unknown
  * only while it holds no private track. A value other than true is left to the
  * field's own validation.
  */
-export async function performanceMayTurnPublic(this: SadissPerformanceDocument, isPublic: unknown) {
+export async function performanceMayTurnPublic(this: IsPublicValidatorContext, isPublic: unknown) {
   if (isPublic !== true || this.isNew || !this.isModified('isPublic')) {
     return true
   }
-  const tracks = await privateTracksIn(this)
+  const tracks = await privateTracksIn(this._id)
   if (tracks.length) {
     throw new InvalidInputError(
       `${rule}, and this performance holds these private tracks: ${namesWithOwners(tracks)}. ` +
@@ -102,8 +102,8 @@ export async function performanceMayTurnPublic(this: SadissPerformanceDocument, 
 
 /** The fields of a new link the rule reads. */
 interface NewLink {
-  track: unknown
-  performance: unknown
+  track: Types.ObjectId
+  performance: Types.ObjectId
 }
 
 /**
@@ -137,7 +137,7 @@ const linkRefusal = async (links: NewLink[]) => {
     : `${rule}, and these tracks are private: ${names}. Make them public first, or add them to a private performance.`
 }
 
-/** Validates a new link's track. */
+/** What the link validator reads from the document it runs on. */
 export async function linkKeepsRule(this: NewLink & { isNew: boolean }) {
   const refusal = this.isNew ? await linkRefusal([this]) : undefined
   if (refusal) {
@@ -153,12 +153,13 @@ export async function linkKeepsRule(this: NewLink & { isNew: boolean }) {
  * whole even with ordered: false, where mongoose would insert the valid links.
  *
  * The hook runs before mongoose turns the given objects, or the one object,
- * into documents, so it makes them itself. validateSync leaves out the
- * asynchronous rule validator, which is checked here for all links at once.
- * Mongoose passes its next callback first; the returned promise ends the hook
- * instead.
+ * into documents, so it makes them itself. validateSync runs only the
+ * synchronous validators (required fields, casting); the asynchronous rule
+ * validator is left out and checked here for all links at once, so one error
+ * names every private track. validate() would run the rule validator once per
+ * link as well, repeating the queries and the refusal in the error message.
  */
-export async function linksKeepRule(this: Model<TrackPerformanceDocument>, _next: unknown, given: unknown) {
+export async function linksKeepRule(this: Model<TrackPerformanceDocument>, given: unknown) {
   const links = (Array.isArray(given) ? given : [given]).map((link) => new this(link))
   const error = new mongoose.Error.ValidationError()
   const addError = (path: string, fieldError: mongoose.Error.ValidatorError | mongoose.Error.CastError) =>

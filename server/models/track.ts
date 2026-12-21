@@ -27,7 +27,7 @@ export const trackSchema = new Schema<TrackDocument>({
   isPublic: {
     type: Boolean,
     required: [true, 'Say whether the track is public or private.'],
-    validate: { validator: trackMayTurnPrivate }
+    validate: trackMayTurnPrivate
   },
   creator: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
   deleted: Boolean,

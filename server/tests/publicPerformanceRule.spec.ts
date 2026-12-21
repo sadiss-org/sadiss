@@ -1,4 +1,4 @@
-import mongoose from 'mongoose'
+import mongoose, { Types } from 'mongoose'
 import { describe, it, expect } from 'vitest'
 import { SadissPerformance, Track, TrackPerformance, User } from '../models'
 import { mockUser } from './setupTests'
@@ -12,10 +12,11 @@ const createUser = (username: string) => User.create({ username, email: `${usern
 const createTrack = (name: string, isPublic: boolean) =>
   Track.create({ name, isPublic, mode: 'choir', waveform: 'sine', creator: mockUser.id })
 
-const createPerformance = (name: string, isPublic: boolean, creator: unknown = mockUser.id) =>
+const createPerformance = (name: string, isPublic: boolean, creator: Types.ObjectId | string = mockUser.id) =>
   SadissPerformance.create({ name, isPublic, creator })
 
-const link = (track: unknown, performance: unknown) => TrackPerformance.create({ track, performance, sortOrder: 1, startTime: 0 })
+const link = (track: Types.ObjectId | string, performance: Types.ObjectId | string) =>
+  TrackPerformance.create({ track, performance, sortOrder: 1, startTime: 0 })
 
 /** Saves the document, expecting validation to refuse it, and returns the refusal. */
 const refusal = async (save: Promise<unknown>) => {

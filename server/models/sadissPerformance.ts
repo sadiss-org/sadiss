@@ -8,7 +8,7 @@ export const sadissPerformanceSchema = new Schema<SadissPerformanceDocument>({
   isPublic: {
     type: Boolean,
     required: [true, 'Say whether the performance is public or private.'],
-    validate: { validator: performanceMayTurnPublic }
+    validate: performanceMayTurnPublic
   },
   deleted: Boolean,
   deletedAt: Date,

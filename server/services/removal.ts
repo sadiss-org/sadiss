@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose'
+import { QueryFilter, Types } from 'mongoose'
 import { TrackPerformance } from '../models/trackPerformance'
 import { notDeleted, softDelete } from '../models/softDelete'
 import { ConflictError } from '../errors'
@@ -31,7 +31,7 @@ export const removeWithLinks = async ({
   userId,
   refusal
 }: {
-  links: FilterQuery<TrackPerformanceDocument>
+  links: QueryFilter<TrackPerformanceDocument>
   record?: SoftDeletable
   userId: Types.ObjectId
   refusal: string
