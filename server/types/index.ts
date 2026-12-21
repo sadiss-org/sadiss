@@ -1,3 +1,4 @@
+import { HydratedDocument } from 'mongoose'
 import { TrackDocument } from './TrackDocument'
 import { SadissPerformanceDocument } from './SadissPerformanceDocument'
 import { TrackPerformanceDocument } from './TrackPerformanceDocument'
@@ -36,6 +37,11 @@ import {
   controllerRejectedMessage,
   isSupportedControllerProtocolVersion
 } from './Controller'
+
+export type HydratedTrackDocument = HydratedDocument<TrackDocument>
+export type HydratedSadissPerformanceDocument = HydratedDocument<SadissPerformanceDocument>
+export type HydratedTrackPerformanceDocument = HydratedDocument<TrackPerformanceDocument>
+export type HydratedUserDocument = HydratedDocument<UserDocument>
 
 export {
   TrackDocument,

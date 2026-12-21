@@ -1,8 +1,8 @@
-import { Document, Types } from 'mongoose'
+import { Types } from 'mongoose'
 import { TTSFileObject } from './TtsFileObject'
 import { TrackMode } from './TrackMode'
 
-export interface TrackDocument extends Document {
+export interface TrackDocument {
   _id: Types.ObjectId
   name: string
   chunks: string
@@ -25,4 +25,6 @@ export interface TrackDocument extends Document {
   deleted: boolean
   deletedAt: Date
   deletedBy: Types.ObjectId
+  createdAt: Date
+  updatedAt: Date
 }

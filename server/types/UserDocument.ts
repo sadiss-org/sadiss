@@ -1,8 +1,8 @@
-import { Document } from 'mongoose'
+import { Types } from 'mongoose'
 
-export interface UserDocument extends Document {
+export interface UserDocument {
+  _id: Types.ObjectId
   username: string
   password: string
-  id: string
   email: string
 }

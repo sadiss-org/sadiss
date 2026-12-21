@@ -1,14 +1,14 @@
-import { Document, Types } from 'mongoose'
-import { TrackDocument } from './TrackDocument'
-import { SadissPerformanceDocument } from './SadissPerformanceDocument'
+import { Types } from 'mongoose'
 
-export interface TrackPerformanceDocument extends Document {
-  _id: string
-  track: TrackDocument
-  performance: SadissPerformanceDocument
+export interface TrackPerformanceDocument {
+  _id: Types.ObjectId
+  track: Types.ObjectId
+  performance: Types.ObjectId
   sortOrder: number
   startTime: number
   deleted: boolean
   deletedAt: Date
   deletedBy: Types.ObjectId
+  createdAt: Date
+  updatedAt: Date
 }

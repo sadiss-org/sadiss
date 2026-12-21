@@ -7,7 +7,7 @@ export const trackPerformanceSchema = new Schema<TrackPerformanceDocument>({
     type: Schema.Types.ObjectId,
     ref: 'Track',
     required: [true, 'A track is required.'],
-    validate: { validator: linkKeepsRule }
+    validate: linkKeepsRule
   },
   performance: { type: Schema.Types.ObjectId, ref: 'SadissPerformance', required: [true, 'A performance is required.'] },
   sortOrder: { type: Number, required: [true, 'A place in the running order is required.'] },

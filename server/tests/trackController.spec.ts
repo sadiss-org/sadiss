@@ -4,6 +4,7 @@ import { createTestPerformance, createTestTrack, createTestTrackPerformance } fr
 import { User } from '../models/user'
 import { generateMockId } from './testUtils'
 import { describe, it, expect, vi } from 'vitest'
+import { Types } from 'mongoose'
 import fs from 'fs'
 import path from 'path'
 import { MidiEvent, writeMidi } from 'midi-file'
@@ -1024,13 +1025,13 @@ describe('trackController test', () => {
     it.each([
       [
         'removed from the performance',
-        async (trackPerformanceId: unknown) => {
+        async (trackPerformanceId: Types.ObjectId) => {
           await TrackPerformance.updateOne({ _id: trackPerformanceId }, { deleted: true })
         }
       ],
       [
         'deleted',
-        async (_: unknown, trackId: unknown) => {
+        async (_: Types.ObjectId, trackId: Types.ObjectId) => {
           await Track.updateOne({ _id: trackId }, { deleted: true })
         }
       ]

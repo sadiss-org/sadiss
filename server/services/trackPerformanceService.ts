@@ -1,8 +1,8 @@
 import { InvalidInputError } from '../errors'
-import { TrackDocument, TrackPerformanceDocument } from '../types'
+import { HydratedTrackPerformanceDocument, TrackDocument } from '../types'
 
 /** Sets where in its track a track performance starts, in chunks, and saves it. */
-export async function setStartTime(trackPerformance: TrackPerformanceDocument, startTime: number) {
+export async function setStartTime(trackPerformance: HydratedTrackPerformanceDocument, startTime: number) {
   if (startTime < 0) {
     throw new InvalidInputError('startTime cannot be less than 0')
   }
