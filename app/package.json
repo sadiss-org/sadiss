@@ -14,13 +14,13 @@
   "dependencies": {
     "@capacitor-community/keep-awake": "^8.0.1",
     "@capacitor-community/text-to-speech": "^8.0.2",
-    "@capacitor/android": "^8.5.0",
+    "@capacitor/android": "8.5.1",
     "@capacitor/app": "^8.1.1",
     "@capacitor/barcode-scanner": "^3.1.0",
-    "@capacitor/core": "^8.5.0",
+    "@capacitor/core": "8.5.1",
     "@capacitor/device": "^8.0.3",
     "@capacitor/haptics": "^8.0.2",
-    "@capacitor/ios": "^8.5.0",
+    "@capacitor/ios": "8.5.1",
     "@capacitor/keyboard": "^8.0.5",
     "@capacitor/network": "^8.0.1",
     "@capacitor/preferences": "^8.0.1",
@@ -32,13 +32,13 @@
     "@vitejs/plugin-vue": "^5.0.5",
     "ionicons": "^6.0.3",
     "pinia": "^2.0.35",
-    "vite": "^5.3.4",
+    "vite": "^6.4.6",
     "vue": "^3.2.21",
     "vue-router": "^4.0.12"
   },
   "devDependencies": {
-    "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^8.5.0",
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "8.5.1",
     "@eslint/js": "^10.0.1",
     "@pinia/testing": "^0.0.16",
     "@types/node": "^18.14.0",
@@ -56,6 +56,9 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.70.0",
     "vitest": "^3.0.4"
+  },
+  "overrides": {
+    "tinypool": "2.1.2"
   },
   "description": "An Ionic project"
 }
