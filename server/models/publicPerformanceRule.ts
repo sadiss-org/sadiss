@@ -138,15 +138,8 @@ const linkRefusal = async (links: NewLink[]) => {
 }
 
 /** What the link validator reads from the document it runs on. */
-interface LinkValidatorContext {
-  isNew: boolean
-  track: Types.ObjectId
-  performance: Types.ObjectId
-}
-
-/** Validates a new link's track. */
-export async function linkKeepsRule(this: LinkValidatorContext) {
-  const refusal = this.isNew ? await linkRefusal([{ track: this.track, performance: this.performance }]) : undefined
+export async function linkKeepsRule(this: NewLink & { isNew: boolean }) {
+  const refusal = this.isNew ? await linkRefusal([this]) : undefined
   if (refusal) {
     throw new InvalidInputError(refusal)
   }
@@ -160,10 +153,11 @@ export async function linkKeepsRule(this: LinkValidatorContext) {
  * whole even with ordered: false, where mongoose would insert the valid links.
  *
  * The hook runs before mongoose turns the given objects, or the one object,
- * into documents, so it makes them itself. Each link is validated with
- * validate(), which runs both the synchronous and the asynchronous validators;
- * the rule validator is then checked here for all links at once so one error
- * names every private track.
+ * into documents, so it makes them itself. validateSync runs only the
+ * synchronous validators (required fields, casting); the asynchronous rule
+ * validator is left out and checked here for all links at once, so one error
+ * names every private track. validate() would run the rule validator once per
+ * link as well, repeating the queries and the refusal in the error message.
  */
 export async function linksKeepRule(this: Model<TrackPerformanceDocument>, given: unknown) {
   const links = (Array.isArray(given) ? given : [given]).map((link) => new this(link))
@@ -172,16 +166,8 @@ export async function linksKeepRule(this: Model<TrackPerformanceDocument>, given
     error.addError(path in error.errors ? `${path}.${Object.keys(error.errors).length}` : path, fieldError)
 
   for (const link of links) {
-    try {
-      await link.validate()
-    } catch (validationError) {
-      if (validationError instanceof mongoose.Error.ValidationError) {
-        for (const [path, fieldError] of Object.entries(validationError.errors)) {
-          addError(path, fieldError)
-        }
-      } else {
-        throw validationError
-      }
+    for (const [path, fieldError] of Object.entries(link.validateSync()?.errors ?? {})) {
+      addError(path, fieldError)
     }
   }
   const refusal = await linkRefusal(links.filter((link) => link.track && link.performance))

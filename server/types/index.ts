@@ -38,10 +38,7 @@ import {
   isSupportedControllerProtocolVersion
 } from './Controller'
 
-export type HydratedTrackDocument = HydratedDocument<TrackDocument>
-export type HydratedSadissPerformanceDocument = HydratedDocument<SadissPerformanceDocument>
 export type HydratedTrackPerformanceDocument = HydratedDocument<TrackPerformanceDocument>
-export type HydratedUserDocument = HydratedDocument<UserDocument>
 
 export {
   TrackDocument,
